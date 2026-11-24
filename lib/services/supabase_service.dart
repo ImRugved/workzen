@@ -41,6 +41,16 @@ class SupabaseService {
     return imageUrl;
   }
 
+  /// Removes the user's profile picture file. Best effort: a missing file or a
+  /// storage error is ignored.
+  static Future<void> deleteProfileImage(String userId) async {
+    try {
+      await _client.storage.from(SupabaseConfig.profilePicturesBucket).remove([
+        'profile_$userId.jpg',
+      ]);
+    } catch (_) {}
+  }
+
   /// Uploads the picture of an announcement and returns its public URL. Each
   /// announcement has its own file (named after its id), so nothing is replaced.
   static Future<String> uploadAnnouncementImage(

@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:get/get.dart';
 import 'package:workzen/constants/constant_colors.dart';
 import 'package:workzen/constants/app_theme.dart';
+import '../../models/employee_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/employee_management_provider.dart';
 import '../../providers/onboarding_provider.dart';
@@ -195,6 +196,56 @@ class _EmployeeManagementScreenState extends State<EmployeeManagementScreen> {
           backgroundColor: ConstColors.inProgressOrange,
         );
       }
+    }
+  }
+
+  Future<void> _confirmDelete(EmployeeModel employee) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('Delete ${employee.name}?'),
+        content: const Text(
+          'This permanently deletes their sign-in account, attendance, leave '
+          'balances, requests and every other record. It can not be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Cancel'),
+          ),
+          ConstantButton(
+            text: 'Delete',
+            onPressed: () => Navigator.pop(c, true),
+            isFullWidth: false,
+            height: 40.h,
+            backgroundColor: ConstColors.errorRed,
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !mounted) return;
+
+    final provider = context.read<EmployeeManagementProvider>();
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => AlertDialog(
+        content: Row(
+          children: [
+            const AppLoadingIndicator(size: 40),
+            SizedBox(width: 16.w),
+            const Text('Deleting...'),
+          ],
+        ),
+      ),
+    );
+    final error = await provider.deleteEmployee(employee);
+    if (!mounted) return;
+    Navigator.pop(context); // Close loading dialog
+    if (error == null) {
+      ConstantSnackbar.showSuccess(title: '${employee.name} deleted');
+    } else {
+      ConstantSnackbar.showError(title: error);
     }
   }
 
@@ -489,6 +540,9 @@ class _EmployeeManagementScreenState extends State<EmployeeManagementScreen> {
     final canManage = context.read<AuthProvider>().can(
       Permissions.manageEmployees,
     );
+    final auth = context.read<AuthProvider>();
+    bool canDelete(EmployeeModel e) =>
+        e.id != auth.userModel?.id && (auth.isAdmin || !e.isSubAdmin);
     final dateFormat = DateFormat('dd/MM/yyyy');
 
     // Name, ID, department, role, joining date and status in a table; the
@@ -582,6 +636,15 @@ class _EmployeeManagementScreenState extends State<EmployeeManagementScreen> {
                                 transition: Transition.rightToLeft,
                               ),
                             ),
+                            // An admin deletes anyone; a sub admin only plain
+                            // employees (never themselves or another sub admin)
+                            if (canDelete(employee))
+                              IconButton(
+                                icon: Icon(Icons.delete_outline, size: 20.r),
+                                color: ConstColors.errorRed,
+                                tooltip: 'Delete',
+                                onPressed: () => _confirmDelete(employee),
+                              ),
                           ],
                         )
                       : const Text('-'),

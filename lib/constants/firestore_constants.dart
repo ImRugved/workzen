@@ -35,6 +35,13 @@
 //                                      written by the employee when they save their date of birth
 // notifications                       reserved, not used yet
 //
+// Deleting an employee (Employee Management > Delete, EmployeeManagementProvider.deleteEmployee)
+// removes users/{uid} with every subcollection above, the attendance records whose userId is
+// the uid, the leave_calendar entries of the uid, birthdays/items/{uid}, the profile picture
+// in Supabase and the Firebase Authentication account (Identity Toolkit API with the service
+// account). An admin deletes anyone but themselves; a sub admin with manage_employees only a
+// plain employee. The employee of the month history is kept.
+//
 // =============================================================================
 // DOCUMENT SHAPES (JSON as saved)
 //

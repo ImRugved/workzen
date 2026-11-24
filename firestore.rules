@@ -29,10 +29,25 @@ service cloud.firestore {
         me().get('subAdminPermissions', []).hasAny([permission]);
     }
 
+    // Deleting an employee and all their data: an admin may delete anyone; a
+    // sub admin with "view and edit employees" may delete a plain employee, never
+    // themselves, an admin or another sub admin.
+    function canDeleteUser(userId) {
+      return isAdmin() || (
+        hasPerm('manage_employees') &&
+        request.auth.uid != userId &&
+        get(/databases/$(database)/documents/users/$(userId)).data
+          .get('isAdmin', false) != true &&
+        get(/databases/$(database)/documents/users/$(userId)).data
+          .get('isSubAdmin', false) != true);
+    }
+
     // ============================================
     // USERS COLLECTION
     // ============================================
     match /users/{userId} {
+      allow delete: if canDeleteUser(userId);
+
       // Allow authenticated users to read user documents (needed for admin queries and notifications)
       allow read: if signedIn();
 
@@ -125,6 +140,9 @@ service cloud.firestore {
         // balance)
         allow delete: if hasPerm('leave_requests') &&
           resource.data.type in ['leave', 'comp_off'];
+
+        // Deleting the whole employee
+        allow read, delete: if canDeleteUser(userId);
       }
 
       // Leaves subcollection - leave balances (read-only for users)
@@ -135,6 +153,7 @@ service cloud.firestore {
         allow read: if hasPerm('manage_employees') || hasPerm('onboarding') ||
           hasPerm('leave_requests');
         allow write: if hasPerm('onboarding') || hasPerm('leave_requests');
+        allow read, delete: if canDeleteUser(userId);
       }
 
       // Attendance summary - one document per month (yyyy-MM) with the day lists.
@@ -144,6 +163,7 @@ service cloud.firestore {
         allow read, write: if signedIn() && request.auth.uid == userId;
         allow read: if hasPerm('view_attendance') || hasPerm('manage_employees');
         allow write: if hasPerm('view_attendance') || hasPerm('leave_requests');
+        allow read, delete: if canDeleteUser(userId);
       }
 
       // Achievements (employee of the month ...): the employee reads their own;
@@ -152,6 +172,7 @@ service cloud.firestore {
       match /achievements/{achievementId} {
         allow read: if signedIn() && request.auth.uid == userId;
         allow read, write: if hasPerm('company_info');
+        allow read, delete: if canDeleteUser(userId);
       }
 
       // Security subcollection - users manage their own PIN, biometric and device
@@ -159,6 +180,7 @@ service cloud.firestore {
         allow read, write: if signedIn() && request.auth.uid == userId;
         // Sub admin with "view and edit" can see and reset a registered device
         allow read, write: if hasPerm('manage_employees');
+        allow read, delete: if canDeleteUser(userId);
       }
     }
 
@@ -243,6 +265,8 @@ service cloud.firestore {
       match /items/{requestId} {
         allow read: if signedIn();
         allow write: if hasPerm('leave_requests');
+        // Removed with the employee
+        allow delete: if canDeleteUser(resource.data.userId);
       }
     }
 
@@ -312,7 +336,8 @@ service cloud.firestore {
         allow create, update: if signedIn() &&
           ((request.auth.uid == userId && request.resource.data.userId == userId) ||
             isAdmin());
-        allow delete: if signedIn() && (request.auth.uid == userId || isAdmin());
+        allow delete: if signedIn() &&
+          (request.auth.uid == userId || canDeleteUser(userId));
       }
     }
 
@@ -339,6 +364,9 @@ service cloud.firestore {
 
       // Sub admin with "view employee attendance"
       allow read: if hasPerm('view_attendance');
+
+      // Removed with the employee (the app finds them by userId first)
+      allow read, delete: if canDeleteUser(resource.data.userId);
     }
 
     // ============================================

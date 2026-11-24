@@ -9,6 +9,8 @@ import '../models/department_model.dart';
 import '../constants/firestore_constants.dart';
 import '../constants/permissions.dart';
 import '../utils/logger.dart';
+import '../services/auth_account_service.dart';
+import '../services/supabase_service.dart';
 import 'user_provider.dart';
 
 class EmployeeManagementProvider with ChangeNotifier {
@@ -492,6 +494,81 @@ class EmployeeManagementProvider with ChangeNotifier {
       };
     } finally {
       _setLoading(false);
+    }
+  }
+
+  /// Deletes an employee for good: every subcollection of the user (requests,
+  /// leaves, attendance summary, security, achievements), their attendance
+  /// records, leave calendar entries, birthday, profile picture, their Firebase
+  /// Authentication account and finally the user document. The user document and
+  /// the sign-in account go last, so a failure half way can be retried.
+  /// Returns null when done, or a message saying what failed.
+  Future<String?> deleteEmployee(EmployeeModel employee) async {
+    final id = employee.id;
+    if (id == FirebaseAuth.instance.currentUser?.uid) {
+      return 'You can not delete yourself';
+    }
+    try {
+      final userRef = _firestore.collection(FirestoreCollections.users).doc(id);
+
+      // Everything that belongs to the user, found by path or by userId
+      final refs = <DocumentReference>[];
+      for (final sub in [
+        FirestoreSubCollections.requests,
+        FirestoreSubCollections.leaves,
+        FirestoreSubCollections.attendanceSummary,
+        FirestoreSubCollections.security,
+        FirestoreSubCollections.achievements,
+      ]) {
+        refs.addAll((await userRef.collection(sub).get()).docs.map((d) => d.reference));
+      }
+      final organization = _firestore
+          .collection(FirestoreCollections.organizationDetails);
+      final records = await Future.wait([
+        _firestore
+            .collection(FirestoreCollections.attendance)
+            .where(FirestoreFields.userId, isEqualTo: id)
+            .get(),
+        organization
+            .doc(FirestoreDocs.leaveCalendar)
+            .collection(FirestoreSubCollections.leaveCalendarItems)
+            .where(FirestoreFields.userId, isEqualTo: id)
+            .get(),
+      ]);
+      for (final snapshot in records) {
+        refs.addAll(snapshot.docs.map((d) => d.reference));
+      }
+      refs.add(
+        organization
+            .doc(FirestoreDocs.birthdays)
+            .collection(FirestoreSubCollections.birthdayItems)
+            .doc(id),
+      );
+
+      // Batches of 400 (the limit is 500 writes)
+      for (var i = 0; i < refs.length; i += 400) {
+        final batch = _firestore.batch();
+        for (final ref in refs.skip(i).take(400)) {
+          batch.delete(ref);
+        }
+        await batch.commit();
+      }
+
+      if (!await AuthAccountService.deleteAccount(id)) {
+        return 'Data removed, but the sign-in account could not be deleted. '
+            'Try Delete again.';
+      }
+      await userRef.delete();
+      await SupabaseService.deleteProfileImage(id);
+
+      _employees.removeWhere((e) => e.id == id);
+      _filteredEmployees.removeWhere((e) => e.id == id);
+      _onboardedAdmins.removeWhere((e) => e.id == id);
+      notifyListeners();
+      return null;
+    } catch (e) {
+      logDebug('Error deleting employee: $e');
+      return 'Could not delete the employee';
     }
   }
 

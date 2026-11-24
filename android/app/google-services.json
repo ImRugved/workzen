@@ -123,6 +123,30 @@
       },
       "oauth_client": [
         {
+          "client_id": "35853685399-nt0hg8j742p9jrnehk7o82po85dts70l.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.seenit.workzen",
+            "certificate_hash": "7ff09ccf2e93f42efe9172990ea19435d5933217"
+          }
+        },
+        {
+          "client_id": "35853685399-rmqienfmv6r3dkm4cvrqno9hismk1d4q.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.seenit.workzen",
+            "certificate_hash": "069668304aa71bd261170dcebab41f697ce0ac5a"
+          }
+        },
+        {
+          "client_id": "35853685399-srif61t6nt8m8ptvgk3nie0qfl2kqmn0.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.seenit.workzen",
+            "certificate_hash": "4ee865cf82ff13e2f24064a5b52b1aea02832490"
+          }
+        },
+        {
           "client_id": "35853685399-6flfru8772bcv604u0onf7heb3qkpqcj.apps.googleusercontent.com",
           "client_type": 3
         }
