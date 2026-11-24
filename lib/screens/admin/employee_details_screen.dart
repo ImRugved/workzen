@@ -8,6 +8,7 @@ import '../../app_constants.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/employee_details_provider.dart';
 import '../../providers/employee_management_provider.dart';
+import '../../providers/reporting_manager_provider.dart';
 import '../../widgets/device_info_card.dart';
 import '../../widgets/sub_admin_permissions_picker.dart';
 import '../../models/employee_model.dart';
@@ -254,6 +255,9 @@ class _EmployeeDetailsScreenState extends State<EmployeeDetailsScreen> {
                       _buildSectionTitle('Sub Admin Access'),
                       SizedBox(height: 12.h),
                       _buildPermissionsCard(details),
+                      SizedBox(height: 16.h),
+                      // The reporting manager every user sees on their dashboard
+                      _buildManagerSwitch(details),
                       SizedBox(height: 24.h),
                     ],
 
@@ -415,6 +419,42 @@ class _EmployeeDetailsScreenState extends State<EmployeeDetailsScreen> {
           ),
         ),
       ],
+    );
+  }
+
+  // Switch that makes this sub admin the reporting manager. Saved when switched.
+  Widget _buildManagerSwitch(EmployeeDetailsProvider details) {
+    return NeuCard(
+      child: SwitchListTile(
+        title: Text('Reporting manager', style: getTextTheme().bodyMedium),
+        subtitle: Text(
+          'Everyone sees this name on their dashboard. Switching it on replaces the current reporting manager.',
+          style: getTextTheme().labelSmall?.copyWith(
+            color: ConstColors.textColorLight,
+          ),
+        ),
+        value: details.isManager,
+        onChanged: details.isSavingManager
+            ? null
+            : (value) async {
+                final saved = await details.setManager(
+                  widget.employee.id,
+                  value,
+                  context.read<ReportingManagerProvider>(),
+                );
+                if (saved) {
+                  ConstantSnackbar.showSuccess(
+                    title: value
+                        ? '${widget.employee.name} is now the reporting manager'
+                        : 'Reporting manager removed',
+                  );
+                } else {
+                  ConstantSnackbar.showError(
+                    title: 'Could not change the reporting manager',
+                  );
+                }
+              },
+      ),
     );
   }
 

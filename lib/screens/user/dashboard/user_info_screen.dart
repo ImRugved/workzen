@@ -7,6 +7,7 @@ import '../../../models/office_hours_model.dart';
 import '../../../providers/company_info_provider.dart';
 import '../../../providers/organization_provider.dart';
 import '../../../widgets/company_info_sections.dart';
+import '../../../widgets/info_sections_widgets.dart';
 import '../../../widgets/employee_of_month_widgets.dart';
 import '../../../widgets/newsletter_widgets.dart';
 import '../../../constants/const_textstyle.dart';
@@ -55,6 +56,8 @@ class _UserInfoScreenState extends State<UserInfoScreen> {
           SizedBox(height: 16.h),
           const CompanyRulesSection(),
           SizedBox(height: 16.h),
+          // Cards an admin added (read-only here)
+          const InfoSectionsList(canEdit: false),
           const _EmployeeDirectoryCard(),
         ],
       ),

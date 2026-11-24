@@ -1,7 +1,6 @@
 // Firestore collection / subcollection / document names and the saved shape of
 // each document live in constants/firestore_constants.dart, not here.
 class AppConstants {
-  static const String adminCode = "myadmin";
 
   // Request types
   static const String requestTypeLeave = "leave";
@@ -24,6 +23,8 @@ class AppConstants {
   static const String breakEndNotification = "BREAK_END";
   static const String longBreakNotification = "LONG_BREAK";
   static const String announcementNotification = "ANNOUNCEMENT";
+  // A new entry in one of the Info cards an admin added
+  static const String infoUpdateNotification = "INFO_UPDATE";
   static const String employeeOfMonthNotification = "EMPLOYEE_OF_MONTH";
 
   /// A break longer than this many minutes is reported to the admins as a
@@ -95,6 +96,9 @@ class AppConstants {
   // employee's own unpaid days count (unpaidLeaves.used); their PL, SL, CL and
   // comp off numbers never change.
   static const String leaveTypeUL = "ul";
+
+  /// Only addresses of this domain can sign up, log in or reset a password.
+  static const String companyEmailDomain = 'humb.io';
 
   // Entry in the leave type dropdown that opens the "apply comp off" form.
   // It is never saved as a leave type.

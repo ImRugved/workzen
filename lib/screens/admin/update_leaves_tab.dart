@@ -253,8 +253,8 @@ class _UpdateLeavesTabState extends State<UpdateLeavesTab>
   Widget _employeeDropdown(UpdateEmployeeLeaveProvider page) {
     return Consumer<EmployeeManagementProvider>(
       builder: (context, employees, _) {
-        final list = employees.allEmployees.where((e) => e.isOnboarded).toList()
-          ..sort((a, b) => a.name.compareTo(b.name));
+        // Onboarded employees, sub admins and admins, by name
+        final list = employees.leaveEmployees;
 
         return ConstantDropdown<String>(
           label: 'Employee',

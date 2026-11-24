@@ -7,10 +7,12 @@ import 'package:flutter/material.dart';
 import 'package:get_storage/get_storage.dart';
 import 'package:workzen/utils/logger.dart';
 import '../app_constants.dart';
+import '../utils/validators.dart';
 import '../constants/firestore_constants.dart';
 import '../models/birthday_model.dart';
 import '../models/personal_info_model.dart';
 import '../models/user_model.dart';
+import '../services/admin_code_service.dart';
 import '../services/badge_service.dart';
 import '../services/device_service.dart';
 import '../services/fcm_service.dart';
@@ -238,6 +240,9 @@ class AuthProvider with ChangeNotifier, WidgetsBindingObserver {
   }
 
   Future<bool> login(String email, String password) async {
+    // Only the company's addresses log in
+    if (!Validators.isCompanyEmail(email)) return false;
+
     _isLoading = true;
     notifyListeners();
 
@@ -273,6 +278,11 @@ class AuthProvider with ChangeNotifier, WidgetsBindingObserver {
     String password,
     String secretCode,
   ) async {
+    // Only the company's addresses can sign up
+    if (!Validators.isCompanyEmail(email)) {
+      return {'success': false, 'error': Validators.companyEmailMessage};
+    }
+
     _isLoading = true;
     notifyListeners();
 
@@ -283,12 +293,33 @@ class AuthProvider with ChangeNotifier, WidgetsBindingObserver {
       );
       _user = result.user;
 
+      // An admin code was typed: the security rules check it against the one
+      // the admin saved (see AdminCodeService). A wrong code leaves no account.
+      var isAdminSignup = false;
+      if (secretCode.trim().isNotEmpty) {
+        isAdminSignup = await AdminCodeService().claimAdmin(
+          _user!.uid,
+          secretCode.trim(),
+        );
+        if (!isAdminSignup) {
+          try {
+            await _user!.delete();
+          } catch (e) {
+            logDebug('Could not remove the account after a wrong code: $e');
+          }
+          _user = null;
+          _isLoading = false;
+          notifyListeners();
+          return {'success': false, 'error': 'Invalid admin code'};
+        }
+      }
+
       // Get FCM token
       String fcmToken = _storage.read('fcmtoken') ?? '';
 
       // Generate employee ID for admin users
       String? employeeId;
-      if (secretCode == AppConstants.adminCode) {
+      if (isAdminSignup) {
         final userProvider = UserProvider();
         employeeId = await userProvider.generateNextEmployeeId();
       }
@@ -299,10 +330,10 @@ class AuthProvider with ChangeNotifier, WidgetsBindingObserver {
         name: name,
         email: email,
         fcmToken: fcmToken,
-        isAdmin: secretCode == AppConstants.adminCode,
+        isAdmin: isAdminSignup,
         employeeId: employeeId,
-        department: secretCode == AppConstants.adminCode ? 'HR' : null,
-        role: secretCode == AppConstants.adminCode ? 'admin' : 'employee',
+        department: isAdminSignup ? 'HR' : null,
+        role: isAdminSignup ? 'admin' : 'employee',
         createdAt: DateTime.now(),
         userId: _user!.uid,
       );
@@ -592,20 +623,28 @@ class AuthProvider with ChangeNotifier, WidgetsBindingObserver {
 
   Future<Map<String, dynamic>> resetPassword(String email) async {
     logDebug("resetPassword called with email: $email");
+    // Only the company's addresses get a reset link
+    if (!Validators.isCompanyEmail(email)) {
+      return {'success': false, 'error': Validators.companyEmailMessage};
+    }
+    // The same answer whether or not the address has an account, so the form
+    // does not tell a stranger who works here
+    const sentMessage =
+        'If this email is registered, a password reset link has been sent. '
+        'Check your inbox and spam folder.';
     try {
       logDebug("Calling sendPasswordResetEmail...");
       await _auth.sendPasswordResetEmail(email: email);
       logDebug("sendPasswordResetEmail completed successfully");
-      return {
-        'success': true,
-        'message': 'Password reset email sent successfully!',
-      };
+      return {'success': true, 'message': sentMessage};
     } on FirebaseAuthException catch (e) {
       logDebug("FirebaseAuthException: code=${e.code}, message=${e.message}");
-      String errorMessage = 'Failed to send reset email.';
+      // No account for this address: same answer as a sent link
       if (e.code == 'user-not-found') {
-        errorMessage = 'No user found with this email address.';
-      } else if (e.code == 'invalid-email') {
+        return {'success': true, 'message': sentMessage};
+      }
+      String errorMessage = 'Failed to send reset email.';
+      if (e.code == 'invalid-email') {
         errorMessage = 'Invalid email address.';
       }
       return {'success': false, 'error': errorMessage};

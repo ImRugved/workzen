@@ -17,6 +17,7 @@ class EmployeeModel {
   final String? totalExperience;
   final String? emergencyContactNumber;
   final bool isSubAdmin;
+  final bool isManager;
   final String? mobileNumber;
 
   EmployeeModel({
@@ -35,6 +36,7 @@ class EmployeeModel {
     this.totalExperience,
     this.emergencyContactNumber,
     this.isSubAdmin = false,
+    this.isManager = false,
     this.mobileNumber,
   });
 
@@ -63,6 +65,7 @@ class EmployeeModel {
       totalExperience: json['totalExperience']?.toString(),
       emergencyContactNumber: json['emergencyContactNumber']?.toString(),
       isSubAdmin: json['isSubAdmin'] ?? false,
+      isManager: json['isManager'] == true,
       mobileNumber: json['mobileNumber']?.toString(),
     );
   }

@@ -3,12 +3,14 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:get/get.dart';
 import 'package:provider/provider.dart';
 import '../../../constants/app_theme.dart';
+import '../../../constants/constant_button.dart';
 import '../../../constants/constant_colors.dart';
 import '../../../constants/permissions.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/company_info_provider.dart';
 import '../../../widgets/company_info_sections.dart';
 import '../../../widgets/employee_of_month_widgets.dart';
+import '../../../widgets/info_sections_widgets.dart';
 import '../../../widgets/newsletter_widgets.dart';
 
 /// "Info" tab of the admin dashboard: what the admin publishes for everyone,
@@ -69,6 +71,18 @@ class _AdminInfoScreenState extends State<AdminInfoScreen> {
           CompanyRulesSection(
             onEdit: canEdit ? () => Get.toNamed('/company_rules_screen') : null,
           ),
+          SizedBox(height: 16.h),
+          // Cards an admin added; tapping one opens what is inside it
+          InfoSectionsList(canEdit: canEdit),
+          // Adds a new card (a title); the information goes inside it
+          if (canEdit)
+            ConstantButton(
+              text: 'Add info card',
+              isOutlined: true,
+              icon: Icon(Icons.add, size: 20.r),
+              onPressed: () => InfoSectionDialog.show(context),
+            ),
+          SizedBox(height: 16.h),
         ],
       ),
     );

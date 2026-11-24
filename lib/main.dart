@@ -15,6 +15,10 @@ import 'providers/request_provider.dart';
 import 'providers/my_data_provider.dart';
 import 'providers/update_check_provider.dart';
 import 'providers/company_info_provider.dart';
+import 'constants/permissions.dart';
+import 'providers/info_sections_provider.dart';
+import 'providers/on_leave_today_provider.dart';
+import 'providers/reporting_manager_provider.dart';
 import 'providers/notification_feed_provider.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_quill/flutter_quill.dart' show FlutterQuillLocalizations;
@@ -105,17 +109,58 @@ Future<void> main() async {
             return info;
           },
         ),
+        // The reporting manager's name shown on every dashboard, listened to
+        // from login to logout
+        ChangeNotifierProxyProvider<AuthProvider, ReportingManagerProvider>(
+          create: (_) => ReportingManagerProvider(),
+          update: (_, auth, managers) {
+            if (auth.isLoggedIn) {
+              managers!.start();
+            } else {
+              managers!.stop();
+            }
+            return managers;
+          },
+        ),
+        // The cards an admin adds to the Info tab, listened to from login to
+        // logout
+        ChangeNotifierProxyProvider<AuthProvider, InfoSectionsProvider>(
+          create: (_) => InfoSectionsProvider(),
+          update: (_, auth, sections) {
+            if (auth.isLoggedIn) {
+              sections!.start();
+            } else {
+              sections!.stop();
+            }
+            return sections;
+          },
+        ),
+        // Who is on leave today, for the card under the welcome card; the
+        // admins who can read all requests also fill in older approved leave
+        ChangeNotifierProxyProvider<AuthProvider, OnLeaveTodayProvider>(
+          create: (_) => OnLeaveTodayProvider(),
+          update: (_, auth, onLeave) {
+            if (auth.isLoggedIn) {
+              onLeave!.start();
+              if (auth.can(Permissions.leaveRequests)) onLeave.backfillOnce();
+            } else {
+              onLeave!.stop();
+            }
+            return onLeave;
+          },
+        ),
         // What the Notifications screen shows and the bell counts: birthdays
         // today, the employee of the month and the announcements
-        ChangeNotifierProxyProvider3<
+        ChangeNotifierProxyProvider4<
           CompanyInfoProvider,
           AuthProvider,
           OrganizationProvider,
+          InfoSectionsProvider,
           NotificationFeedProvider
         >(
           create: (_) => NotificationFeedProvider(),
-          update: (_, info, auth, org, feed) =>
-              feed!..update(info: info, auth: auth, org: org),
+          update: (_, info, auth, org, sections, feed) => feed!
+            ..update(info: info, auth: auth, org: org, sections: sections),
         ),
         // Punches and breaks are checked against the office the admin set
         ChangeNotifierProxyProvider2<

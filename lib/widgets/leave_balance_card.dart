@@ -77,7 +77,7 @@ class LeaveBalanceCard extends StatelessWidget {
               AnimatedBuilder(
                 animation: animation,
                 builder: (context, _) => AppDonutChart(
-                  size: 122.r,
+                  size: 120.r,
                   strokeWidth: 23.r,
                   gap: 1.r,
                   cornerRadius: 4.r,
@@ -179,7 +179,7 @@ class LeaveBalanceCard extends StatelessWidget {
   Widget _unpaidPill(num taken) {
     const color = ConstColors.calendarUnpaidLeave;
     return Container(
-      padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 5.h),
+      padding: EdgeInsets.symmetric(horizontal: 5.w, vertical: 5.h),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(14.r),
@@ -195,7 +195,7 @@ class LeaveBalanceCard extends StatelessWidget {
               shape: BoxShape.circle,
             ),
           ),
-          SizedBox(width: 5.w),
+          SizedBox(width: 3.w),
           Text(
             'UL',
             style: getTextTheme().labelMedium?.copyWith(
@@ -203,7 +203,7 @@ class LeaveBalanceCard extends StatelessWidget {
               color: ConstColors.textColor,
             ),
           ),
-          SizedBox(width: 5.w),
+          SizedBox(width: 3.w),
           Text(
             'Unpaid Leave',
             overflow: TextOverflow.ellipsis,
@@ -211,11 +211,11 @@ class LeaveBalanceCard extends StatelessWidget {
               color: ConstColors.textColor,
             ),
           ),
-          SizedBox(width: 15.w),
+          SizedBox(width: 3.w),
           Text(
             '${_count(taken)} taken',
             style: getTextTheme().labelLarge?.copyWith(
-              fontWeight: FontWeight.bold,
+              fontWeight: FontWeight.w600,
               color: color,
             ),
           ),
@@ -228,7 +228,7 @@ class LeaveBalanceCard extends StatelessWidget {
   // type's colour.
   Widget _typePill(_LeaveType type) {
     return Container(
-      padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 5.h),
+      padding: EdgeInsets.symmetric(horizontal: 5.w, vertical: 5.h),
       decoration: BoxDecoration(
         color: type.color.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(14.r),
@@ -252,7 +252,7 @@ class LeaveBalanceCard extends StatelessWidget {
               color: ConstColors.textColor,
             ),
           ),
-          SizedBox(width: 5.w),
+          SizedBox(width: 2.w),
           Text(
             '${type.name} Leave',
             overflow: TextOverflow.ellipsis,
@@ -260,7 +260,7 @@ class LeaveBalanceCard extends StatelessWidget {
               color: ConstColors.textColor,
             ),
           ),
-          SizedBox(width: 15.w),
+          SizedBox(width: 8.w),
           Text(
             '${_count(type.balance)} / ${_count(type.total)}',
             style: getTextTheme().labelLarge?.copyWith(

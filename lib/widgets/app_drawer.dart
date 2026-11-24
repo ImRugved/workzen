@@ -36,7 +36,9 @@ class _AppDrawerState extends State<AppDrawer> {
         authProvider.isAdmin || (authProvider.userModel?.isSubAdmin == true);
 
     return Drawer(
-      child: Column(
+      // A list, not a column: an admin's menu is longer than a small screen
+      child: ListView(
+        padding: EdgeInsets.zero,
         children: [
           UserAccountsDrawerHeader(
             decoration: const BoxDecoration(color: ConstColors.primary),
@@ -108,6 +110,21 @@ class _AppDrawerState extends State<AppDrawer> {
               'My Attendance History',
               Icons.access_time,
               () => Get.toNamed('/attendance_history_screen'),
+            ),
+            // Admins and sub admins ask for their own leave like an employee;
+            // the request goes to the other admins and to the sub admins who
+            // may approve leave
+            _buildDrawerItem(
+              context,
+              'Apply Leave',
+              Icons.add_circle_outline,
+              () => Get.toNamed('/apply_leave_screen'),
+            ),
+            _buildDrawerItem(
+              context,
+              'My Leave History',
+              Icons.history,
+              () => Get.toNamed('/leave_history_screen'),
             ),
             // A sub admin only sees what the admin granted
             if (authProvider.can(Permissions.leaveRequests))

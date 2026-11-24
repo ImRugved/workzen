@@ -18,6 +18,7 @@ import '../models/user_model.dart';
 import 'my_data_provider.dart';
 import '../services/attendance_summary_service.dart';
 import '../services/fcm_service.dart';
+import '../services/leave_calendar_service.dart';
 
 class RequestProvider with ChangeNotifier {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
@@ -495,26 +496,38 @@ class RequestProvider with ChangeNotifier {
 
   // Ids of everyone who can decide a request: all admins, plus sub admins who
   // were given the "approve leave requests" permission.
-  Future<List<String>> _requestApproverIds() async {
+  // Who decides a request made by [requesterId]: the admins, and the sub admins
+  // allowed to approve leave. A request made by a sub admin is decided by the
+  // admins only. The requester is never in the list.
+  Future<List<String>> _requestApproverIds(String requesterId) async {
     final ids = <String>{};
     final users = _firestore.collection(FirestoreCollections.users);
 
-    // The two lookups do not depend on each other, so they run together
+    // The lookups do not depend on each other, so they run together
     final results = await Future.wait([
       users.where('isAdmin', isEqualTo: true).get(),
       users.where('isSubAdmin', isEqualTo: true).get(),
+      users.doc(requesterId).get(),
     ]);
-    final admins = results[0];
-    final subAdmins = results[1];
+    final admins = results[0] as QuerySnapshot<Map<String, dynamic>>;
+    final subAdmins = results[1] as QuerySnapshot<Map<String, dynamic>>;
+    final requester = (results[2] as DocumentSnapshot<Map<String, dynamic>>)
+        .data();
+    final requesterIsSubAdmin =
+        requester?['isSubAdmin'] == true && requester?['isAdmin'] != true;
 
     ids.addAll(admins.docs.map((d) => d.id));
-    for (final doc in subAdmins.docs) {
-      final granted = doc.data()[Permissions.field];
-      if (granted is List && granted.contains(Permissions.leaveRequests)) {
-        ids.add(doc.id);
+    // A sub admin's own request goes to the admins, not to other sub admins
+    if (!requesterIsSubAdmin) {
+      for (final doc in subAdmins.docs) {
+        final granted = doc.data()[Permissions.field];
+        if (granted is List && granted.contains(Permissions.leaveRequests)) {
+          ids.add(doc.id);
+        }
       }
     }
 
+    ids.remove(requesterId);
     return ids.toList();
   }
 
@@ -527,9 +540,7 @@ class RequestProvider with ChangeNotifier {
     String notificationBody,
   ) async {
     try {
-      final approverIds = (await _requestApproverIds())
-          .where((id) => id != request.userId)
-          .toList();
+      final approverIds = await _requestApproverIds(request.userId);
       logDebug(
         'Found ${approverIds.length} approvers to notify about ${request.type} request',
       );
@@ -631,6 +642,8 @@ class RequestProvider with ChangeNotifier {
       // If leave request is approved, deduct from balance
       if (status == AppConstants.statusApproved && request.isLeaveRequest) {
         await _deductLeaveBalance(request);
+        // Everyone's "on leave today" card follows the approval
+        unawaited(LeaveCalendarService().save([request], justApproved: true));
       }
 
       // An approved comp off request adds credit the employee can take as leave
@@ -873,6 +886,9 @@ class RequestProvider with ChangeNotifier {
         batch.set(requestsRef.doc(request.id), request.toJson());
       }
       await batch.commit();
+
+      // Leave that has not ended yet shows on everyone's "on leave today" card
+      unawaited(LeaveCalendarService().save(requests));
 
       // Leave already taken is recorded as used days and lowers the balance;
       // the yearly allocation stays (see _recordPastLeave)
@@ -1139,6 +1155,11 @@ class RequestProvider with ChangeNotifier {
       );
       await batch.commit();
 
+      // A deleted leave no longer shows on the "on leave today" card
+      if (request.isLeaveRequest) {
+        await LeaveCalendarService().remove([request.id]);
+      }
+
       // The months the record covered are rebuilt without it
       final from = request.isCompOffRequest
           ? request.compOffDate
@@ -1250,6 +1271,14 @@ class RequestProvider with ChangeNotifier {
         }
         await batch.commit();
       }
+
+      // The deleted leave no longer shows on the "on leave today" card
+      unawaited(
+        LeaveCalendarService().remove([
+          for (final r in toDelete)
+            if (r.isLeaveRequest) r.id,
+        ]),
+      );
 
       // Every month the deleted requests covered is rebuilt without them
       final months = <DateTime>{};

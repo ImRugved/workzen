@@ -47,6 +47,8 @@ dependencies:
   get_storage: ^2.1.1
   intl: ^0.20.2
   uuid: ^4.5.1
+  # SHA-256 for hashing the app unlock PIN and the admin signup code
+  crypto: ^3.0.7
   http: ^1.1.0
   googleapis_auth: ^2.0.0
   flutter_local_notifications: ^22.3.2

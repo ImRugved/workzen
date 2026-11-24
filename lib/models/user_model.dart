@@ -20,6 +20,9 @@ class UserModel {
   final String? totalExperience;
   final String? emergencyContactNumber;
   final bool isSubAdmin;
+  // True for the admin / sub admin an admin chose as the reporting manager,
+  // whose name every user sees on their dashboard
+  final bool isManager;
   // The actual job role picked from the department's roles (role itself is the
   // access role: admin / employee)
   final String? jobRole;
@@ -59,6 +62,7 @@ class UserModel {
     this.totalExperience,
     this.emergencyContactNumber,
     this.isSubAdmin = false,
+    this.isManager = false,
     this.jobRole,
     this.isFirstLogin = false,
     this.subAdminPermissions = const [],
@@ -121,6 +125,7 @@ class UserModel {
       totalExperience: json['totalExperience']?.toString(),
       emergencyContactNumber: json['emergencyContactNumber']?.toString(),
       isSubAdmin: json['isSubAdmin'] ?? false,
+      isManager: json['isManager'] == true,
       // Employees added before jobRole existed kept the job role in role
       jobRole:
           json['jobRole']?.toString() ??
@@ -173,6 +178,7 @@ class UserModel {
       'totalExperience': totalExperience,
       'emergencyContactNumber': emergencyContactNumber,
       'isSubAdmin': isSubAdmin,
+      'isManager': isManager,
       'jobRole': jobRole,
       'isFirstLogin': isFirstLogin,
       'subAdminPermissions': subAdminPermissions,

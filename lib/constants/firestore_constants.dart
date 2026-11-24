@@ -47,6 +47,9 @@
 //                                                // this user, back to 0 when they open the app
 //   "isAdmin": false,
 //   "isSubAdmin": false,
+//   "isManager": false,                          // true for the admin / sub admin chosen as the reporting
+//                                                // manager: every dashboard shows their name. Only an admin
+//                                                // writes it (Employee Details, or Admin profile > Reporting manager)
 //   "subAdminPermissions": ["add_employee", "office_hours"],   // see Permissions; only an admin writes it
 //   "isFirstLogin": false,                       // false until first login registers the device
 //   "profileImageUrl": "https://... or null",
@@ -124,7 +127,9 @@
 //
 // users/{uid}/security/settings                 (AuthSecurityService, AuthProvider)
 // {
-//   "appUnlockPin": "123456", "hasAppUnlockPin": true,
+//   "appUnlockPinHash": "base64 hash", "appUnlockPinSalt": "base64",   // the PIN itself is never stored
+//   "hasAppUnlockPin": true,                     // an older "appUnlockPin": "123456" is replaced by the hash
+//                                                // the next time the PIN is used
 //   "biometricEnabled": false,
 //   "deviceInfo": {                              // set on first login
 //     "deviceId": "0f17...", "platform": "android",
@@ -246,6 +251,40 @@
 //   "month": 10, "day": 30,
 //   "monthDay": "10-30",                       // queried with == to find today's birthdays
 //   "updatedAt": Timestamp }
+//
+// organization_details/info_sections/items/{sectionId}   (InfoSectionModel, InfoSectionsProvider)
+// { "id": "uuid", "title": "Office policies", "description": "optional one line or null",
+//   "isActive": true,                          // false hides the card from employees (nothing is deleted)
+//   "createdById": "adminUid", "createdAt": Timestamp }
+//   A card an admin (or a sub admin with company_info) adds to the Info tab of everyone.
+// organization_details/info_sections/items/{sectionId}/entries/{entryId}   (InfoEntryModel)
+// { "id": "uuid", "title": "Fire drill", "body": "Quill Delta JSON string",
+//   "date": Timestamp or null,                 // the date the entry is about
+//   "postedBy": "Rugved", "createdById": "adminUid", "isActive": true,
+//   "createdAt": Timestamp, "updatedAt": Timestamp }
+//   What the card holds: tapping the card shows these, newest date first.
+//
+// organization_details/leave_calendar/items/{requestId}   (LeaveTodayModel, LeaveCalendarService)
+// { "requestId": "id", "userId": "uid", "userName": "Rugved",
+//   "fromDate": Timestamp, "toDate": Timestamp,    // first and last day, date only
+//   "shift": "Full Day" | "First Half" | "Second Half" }
+//   A copy of each APPROVED leave request that has not ended yet, with only what the
+//   "on leave today" card shows (no reason, no leave type). It exists because employees can
+//   not read each other's requests. Written when leave is approved or added by HR and
+//   deleted when the record is deleted or the employee's leave is reset; an admin's
+//   dashboard fills in older approved leave once per session.
+//
+// organization_details/admin_access                 (AdminCodeService; admin only)
+// { "codeHash": "base64 PBKDF2-SHA256 hash",   // of the admin signup code; the code itself is never stored
+//   "updatedAt": Timestamp, "updatedBy": "adminUid" }
+// organization_details/admin_code_salt              (AdminCodeService; any signed-in user reads)
+// { "salt": "base64" }                         // the salt the code is hashed with, needed to claim the role
+//
+// admin_claims/{uid}                                (AdminCodeService; read by that user and admins)
+// { "codeHash": "hash of the code typed at signup", "createdAt": Timestamp }
+//   Created at signup when an admin code was typed. The rules accept it only when codeHash
+//   equals admin_access.codeHash, and a user document with isAdmin true can only be created
+//   by its owner when this document exists.
 // =============================================================================
 
 /// Top-level collections.
@@ -257,6 +296,7 @@ class FirestoreCollections {
   static const String departments = 'departments';
   static const String organizationDetails = 'organization_details';
   static const String notifications = 'notifications';
+  static const String adminClaims = 'admin_claims';
 }
 
 /// Subcollection names (nested under a document of a parent collection).
@@ -269,6 +309,13 @@ class FirestoreSubCollections {
   static const String security = 'security';
   static const String attendanceSummary = 'attendance_summary';
   static const String achievements = 'achievements';
+
+  // organization_details/info_sections/items/{sectionId}/...
+  static const String infoSectionItems = 'items';
+  static const String infoEntries = 'entries';
+
+  // organization_details/leave_calendar/...
+  static const String leaveCalendarItems = 'items';
 
   // organization_details/holidays/...
   static const String holidayItems = 'items';
@@ -328,6 +375,10 @@ class FirestoreDocs {
   static const String employeeOfMonth = 'employee_of_month';
   static const String companyRules = 'company_rules';
   static const String newsletter = 'newsletter';
+  static const String leaveCalendar = 'leave_calendar';
+  static const String infoSections = 'info_sections';
+  static const String adminAccess = 'admin_access';
+  static const String adminCodeSalt = 'admin_code_salt';
 
   /// users/{uid}/leaves/annual_{year}
   static String annualLeave(int year) => 'annual_$year';

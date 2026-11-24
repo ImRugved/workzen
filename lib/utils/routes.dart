@@ -21,6 +21,9 @@ import '../screens/user/employee_directory_screen.dart';
 import '../screens/user/leave_history_screen.dart';
 import '../screens/profile_screen.dart';
 import '../screens/notifications_screen.dart';
+import '../screens/admin/departments_roles_screen.dart';
+import '../screens/info_section_screen.dart';
+import '../screens/admin/info_entry_editor_screen.dart';
 import '../screens/newsletter_screen.dart';
 import '../screens/admin/newsletter_editor_screen.dart';
 import '../screens/company_rules_view_screen.dart';
@@ -48,6 +51,31 @@ class Routes {
     GetPage(
       name: '/newsletter_screen',
       page: () => const NewsletterScreen(),
+      transition: Transition.rightToLeft,
+      transitionDuration: const Duration(milliseconds: 300),
+    ),
+
+    // Every department with its roles (opened from the admin Settings tab)
+    GetPage(
+      name: '/departments_roles_screen',
+      page: () => const DepartmentsRolesScreen(),
+      transition: Transition.rightToLeft,
+      transitionDuration: const Duration(milliseconds: 300),
+    ),
+
+    // An Info card an admin added, with its entries (opened from the Info tab)
+    GetPage(
+      name: '/info_section_screen',
+      page: () => const InfoSectionScreen(),
+      transition: Transition.rightToLeft,
+      transitionDuration: const Duration(milliseconds: 300),
+    ),
+
+    // Add or edit an entry of an Info card (admin and sub admins with the
+    // permission)
+    GetPage(
+      name: '/info_entry_editor_screen',
+      page: () => const InfoEntryEditorScreen(),
       transition: Transition.rightToLeft,
       transitionDuration: const Duration(milliseconds: 300),
     ),
@@ -235,6 +263,9 @@ class Routes {
   static const String employeeOfMonthScreen = '/employee_of_month_screen';
   static const String companyRulesScreen = '/company_rules_screen';
   static const String notificationsScreen = '/notifications_screen';
+  static const String departmentsRolesScreen = '/departments_roles_screen';
+  static const String infoSectionScreen = '/info_section_screen';
+  static const String infoEntryEditorScreen = '/info_entry_editor_screen';
   static const String newsletterScreen = '/newsletter_screen';
   static const String newsletterEditorScreen = '/newsletter_editor_screen';
   static const String companyRulesViewScreen = '/company_rules_view_screen';

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import '../constants/firestore_constants.dart';
 import '../models/leave_balance_model.dart';
 import '../models/leave_config_model.dart';
@@ -383,9 +384,14 @@ class OnboardingProvider extends ChangeNotifier {
       _isLoading = true;
       notifyListeners();
 
-      // Not admins, and not yet onboarded (no leave for this year): one read
-      // of the users plus a few parallel checks, not one read per user in turn
-      _allUsers = await userProvider.getUsersToOnboard();
+      // Not yet onboarded (no leave for this year): one read of the users plus
+      // a few parallel checks, not one read per user in turn. Admins and sub
+      // admins are onboarded like employees, but never by themselves: someone
+      // else onboards them.
+      final myId = FirebaseAuth.instance.currentUser?.uid;
+      _allUsers = (await userProvider.getUsersToOnboard())
+          .where((u) => u.userId != myId && u.id != myId)
+          .toList();
 
       _filteredUsers = List.from(_allUsers);
       _isLoading = false;
@@ -505,6 +511,13 @@ class OnboardingProvider extends ChangeNotifier {
   /// Onboard selected users with leave allocation
   Future<bool> onboardUsers() async {
     if (_selectedUserIds.isEmpty) return false;
+
+    // Nobody onboards themselves, even if their id got into the selection
+    final myId = FirebaseAuth.instance.currentUser?.uid;
+    if (myId != null && _selectedUserIds.contains(myId)) {
+      debugPrint('Onboarding refused: a person can not onboard themselves');
+      return false;
+    }
 
     try {
       _setLoading(true);

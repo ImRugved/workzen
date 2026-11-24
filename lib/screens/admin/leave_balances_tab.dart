@@ -130,9 +130,8 @@ class _LeaveBalancesTabState extends State<LeaveBalancesTab> {
                       ValueProvider<String>
                     >(
                       builder: (context, empProvider, dashProvider, query, _) {
-                        final onboarded = empProvider.allEmployees
-                            .where((e) => e.isOnboarded)
-                            .toList();
+                        // Onboarded employees, sub admins and admins
+                        final onboarded = empProvider.leaveEmployees;
                         final employees = query.value.isEmpty
                             ? onboarded
                             : onboarded

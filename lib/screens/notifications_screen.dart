@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:get/get.dart';
 import 'package:provider/provider.dart';
 import '../constants/app_theme.dart';
 import '../constants/const_textstyle.dart';
@@ -9,6 +10,7 @@ import '../providers/notification_feed_provider.dart';
 import '../widgets/birthday_banner.dart';
 import '../widgets/company_info_sections.dart';
 import '../widgets/employee_of_month_widgets.dart';
+import '../widgets/info_sections_widgets.dart';
 import '../widgets/newsletter_widgets.dart';
 
 /// Everything that was announced, for the admin and the employees alike, in
@@ -39,6 +41,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     NotificationFeedType.announcement,
     NotificationFeedType.employeeOfMonth,
     NotificationFeedType.newsletter,
+    NotificationFeedType.info,
   ];
 
   late final int _initialTab;
@@ -76,6 +79,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           Icons.newspaper_outlined,
           'Newsletter',
         ),
+        NotificationFeedType.info => (Icons.article_outlined, 'Info'),
       };
 
   @override
@@ -170,6 +174,7 @@ class _TabPage extends StatelessWidget {
     NotificationFeedType.announcement => 'No announcements',
     NotificationFeedType.employeeOfMonth => 'No employee of the month yet',
     NotificationFeedType.newsletter => 'No company news yet',
+    NotificationFeedType.info => 'No new information yet',
   };
 
   @override
@@ -263,6 +268,81 @@ class _FeedEntry extends StatelessWidget {
       // Read-only; posts do not expire
       NotificationFeedType.newsletter => NewsletterCard(
         post: item.newsletter!,
+      ),
+      // Read-only: the entry, with the card it belongs to above it; tapping
+      // opens that card
+      // A new card (no entry): its title and line, tapping opens it
+      NotificationFeedType.info when item.infoEntry == null => NeuCard(
+        onTap: () => Get.toNamed(
+          '/info_section_screen',
+          arguments: item.infoSection!.id,
+        ),
+        padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 14.h),
+        child: Row(
+          children: [
+            Icon(Icons.post_add_outlined, color: ConstColors.primary, size: 26.r),
+            SizedBox(width: 12.w),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'New info card',
+                    style: getTextTheme().labelSmall?.copyWith(
+                      color: ConstColors.primaryDeep,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  Text(
+                    item.infoSection!.title,
+                    style: getTextTheme().titleSmall?.copyWith(
+                      fontWeight: FontWeight.bold,
+                      color: ConstColors.textColor,
+                    ),
+                  ),
+                  if (item.infoSection!.description != null)
+                    Text(
+                      item.infoSection!.description!,
+                      style: getTextTheme().bodySmall?.copyWith(
+                        color: ConstColors.textColorLight,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Icon(
+              Icons.arrow_forward_ios,
+              size: 16.r,
+              color: ConstColors.textColorLight,
+            ),
+          ],
+        ),
+      ),
+      NotificationFeedType.info => GestureDetector(
+        onTap: () => Get.toNamed(
+          '/info_section_screen',
+          arguments: item.infoSection!.id,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: EdgeInsets.only(left: 4.w, bottom: 4.h),
+              child: Text(
+                item.infoSection!.title,
+                style: getTextTheme().labelMedium?.copyWith(
+                  fontWeight: FontWeight.bold,
+                  color: ConstColors.primaryDeep,
+                ),
+              ),
+            ),
+            InfoEntryCard(
+              sectionId: item.infoSection!.id,
+              entry: item.infoEntry!,
+              canEdit: false,
+            ),
+          ],
+        ),
       ),
     };
 

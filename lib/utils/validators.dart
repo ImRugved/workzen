@@ -1,3 +1,5 @@
+import '../app_constants.dart';
+
 /// Form field validators used across the app. A screen passes one of these to
 /// a field's `validator:` instead of writing the checks inline, so the rules
 /// and messages stay the same everywhere.
@@ -22,7 +24,19 @@ class Validators {
     };
   }
 
-  /// Required, well formed email address.
+  /// True when [email] ends with the company domain (any letter case), for
+  /// example `name@humb.io`. A sub domain such as `name@mail.humb.io` or a
+  /// look-alike such as `name@humb.io.example.com` does not count.
+  static bool isCompanyEmail(String email) => email
+      .trim()
+      .toLowerCase()
+      .endsWith('@${AppConstants.companyEmailDomain}');
+
+  /// The message shown for an address outside the company domain.
+  static const String companyEmailMessage =
+      'Please use your @${AppConstants.companyEmailDomain} email address';
+
+  /// Required, well formed email address of the company domain.
   static String? email(String? value) {
     if (value == null || value.trim().isEmpty) {
       return 'Please enter your email';
@@ -30,6 +44,7 @@ class Validators {
     if (!_emailPattern.hasMatch(value.trim())) {
       return 'Please enter a valid email';
     }
+    if (!isCompanyEmail(value)) return companyEmailMessage;
     return null;
   }
 
@@ -42,6 +57,32 @@ class Validators {
       return 'Password must be at least $minLength characters';
     }
     return null;
+  }
+
+  /// The admin signup code: required, at least [minLength] characters.
+  static String? adminCode(String? value, {int minLength = 6}) {
+    if (value == null || value.trim().isEmpty) {
+      return 'Please enter the new admin code';
+    }
+    if (value.trim().length < minLength) {
+      return 'The code must be at least $minLength characters';
+    }
+    return null;
+  }
+
+  /// Must match the code read from [original] when the form is checked.
+  static String? Function(String?) confirmAdminCode(
+    String Function() original,
+  ) {
+    return (value) {
+      if (value == null || value.trim().isEmpty) {
+        return 'Please confirm the new admin code';
+      }
+      if (value.trim() != original().trim()) {
+        return 'The codes do not match';
+      }
+      return null;
+    };
   }
 
   /// Must match the password read from [original] when the form is checked.

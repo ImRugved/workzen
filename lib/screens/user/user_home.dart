@@ -13,6 +13,8 @@ import '../../providers/auth_provider.dart';
 import '../../providers/request_provider.dart';
 import '../../providers/my_data_provider.dart';
 import '../../providers/update_check_provider.dart';
+import '../../widgets/on_leave_today_banner.dart';
+import '../../widgets/reporting_manager_banner.dart';
 import '../../widgets/update_banner.dart';
 import '../../providers/user_home_provider.dart';
 import '../../services/notification_service.dart';
@@ -169,6 +171,10 @@ class _UserHomeState extends State<UserHome> with TickerProviderStateMixin {
 
   Widget _buildScreen(BuildContext context) {
     final authProvider = Provider.of<AuthProvider>(context);
+    // The Recent Requests section shows only while something is pending
+    final pendingCount = context.select<MyDataProvider, int>(
+      (my) => my.requests.where((r) => r.status == 'pending').length,
+    );
 
     return Scaffold(
       appBar: AppBar(
@@ -244,6 +250,10 @@ class _UserHomeState extends State<UserHome> with TickerProviderStateMixin {
                           ],
                         ),
                       ),
+                      // Who the employee reports to
+                      const ReportingManagerBanner(),
+                      // Who is on leave today (nothing when nobody is)
+                      const OnLeaveTodayBanner(),
                       SizedBox(height: 16.h),
 
                       // Today's punch times and the month attendance calendar
@@ -293,7 +303,9 @@ class _UserHomeState extends State<UserHome> with TickerProviderStateMixin {
                       ),
                       SizedBox(height: 24.h),
 
-                      // Recent Requests
+                      // Recent Requests: only when there is a pending request,
+                      // so an empty section does not take room on the home page
+                      if (pendingCount > 0) ...[
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
@@ -501,6 +513,7 @@ class _UserHomeState extends State<UserHome> with TickerProviderStateMixin {
                         ),
                       ),
                       SizedBox(height: 16.h),
+                      ],
                       const HolidayCalendarCard(),
                       SizedBox(height: 16.h),
                     ],

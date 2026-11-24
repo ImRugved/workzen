@@ -22,6 +22,8 @@ import '../constants/constant_textfield.dart';
 import '../constants/constant_date_time_picker.dart';
 import '../constants/constant_dropdown.dart';
 import '../app_constants.dart';
+import '../widgets/admin_code_dialog.dart';
+import '../widgets/reporting_manager_dialog.dart';
 import 'security_settings_screen.dart';
 
 /// Profile and personal details. The user comes from [AuthProvider] (live);
@@ -533,6 +535,44 @@ class _ProfileScreenState extends State<ProfileScreen> {
               },
             ),
             const Divider(),
+
+            // Only an admin sets the code people sign up as admin with; it is
+            // saved as a hash and can be replaced, never shown
+            if (authProvider.isAdmin) ...[
+              ListTile(
+                leading: const Icon(
+                  Icons.key_outlined,
+                  color: ConstColors.primaryDeep,
+                ),
+                title: Text('Admin signup code', style: getTextTheme().bodyMedium),
+                subtitle: Text(
+                  'Set or change the code for admin signup',
+                  style: getTextTheme().labelSmall?.copyWith(
+                    color: ConstColors.textColorLight,
+                  ),
+                ),
+                trailing: Icon(Icons.arrow_forward_ios, size: 16.r),
+                onTap: () => AdminCodeDialog.show(context),
+              ),
+              const Divider(),
+              // Who every user sees as their reporting manager
+              ListTile(
+                leading: const Icon(
+                  Icons.supervisor_account_outlined,
+                  color: ConstColors.primaryDeep,
+                ),
+                title: Text('Reporting manager', style: getTextTheme().bodyMedium),
+                subtitle: Text(
+                  'Choose who users report to',
+                  style: getTextTheme().labelSmall?.copyWith(
+                    color: ConstColors.textColorLight,
+                  ),
+                ),
+                trailing: Icon(Icons.arrow_forward_ios, size: 16.r),
+                onTap: () => ReportingManagerDialog.show(context),
+              ),
+              const Divider(),
+            ],
 
             ListTile(
               leading: const Icon(

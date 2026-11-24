@@ -4,6 +4,7 @@ import 'package:workzen/app_constants.dart';
 import 'package:provider/provider.dart';
 import '../../models/request_model.dart';
 import '../../providers/request_filter_provider.dart';
+import '../../providers/employee_management_provider.dart';
 import '../../providers/request_provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../widgets/month_grouped_requests.dart';
@@ -44,6 +45,12 @@ class _LeaveRequestsScreenState extends State<LeaveRequestsScreen> {
     _searchController.addListener(
       () => _filter.setSearch(_searchController.text),
     );
+    // The employee list tells a sub admin which requests they can decide
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final employees = context.read<EmployeeManagementProvider>();
+      if (employees.allEmployees.isEmpty) employees.fetchAllEmployees();
+    });
   }
 
   @override
@@ -291,9 +298,32 @@ class _LeaveRequestsScreenState extends State<LeaveRequestsScreen> {
                       // requests" permission can approve or reject
                       // Each pending card is swiped: right approves, left
                       // rejects
-                      final canApproveReject = context
-                          .read<AuthProvider>()
-                          .can(Permissions.leaveRequests);
+                      final auth = context.read<AuthProvider>();
+                      final canApproveReject = auth.can(
+                        Permissions.leaveRequests,
+                      );
+                      final employees = context
+                          .read<EmployeeManagementProvider>()
+                          .allEmployees;
+                      final subAdminIds = {
+                        for (final e in employees)
+                          if (e.isSubAdmin) e.id,
+                      };
+
+                      // Nobody decides their own request. An admin decides
+                      // everything else; a sub admin does not decide an
+                      // admin's or another sub admin's request. (The employee
+                      // list holds employees and sub admins, so a requester
+                      // who is not in it is an admin.)
+                      bool canDecide(RequestModel request) {
+                        if (!canApproveReject) return false;
+                        if (request.userId == auth.userModel?.id) return false;
+                        if (auth.isAdmin || employees.isEmpty) return true;
+                        final isPlainEmployee =
+                            employees.any((e) => e.id == request.userId) &&
+                            !subAdminIds.contains(request.userId);
+                        return isPlainEmployee;
+                      }
 
                       // The month and employee filters stay on screen even
                       // when nothing matches, so they can be changed back
@@ -336,6 +366,7 @@ class _LeaveRequestsScreenState extends State<LeaveRequestsScreen> {
                                     requests: filteredRequests,
                                     isAdmin: true,
                                     canApproveReject: canApproveReject,
+                                    canDecide: canDecide,
                                   ),
                           ),
                         ],

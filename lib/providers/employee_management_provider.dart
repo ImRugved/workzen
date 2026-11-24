@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import '../app_constants.dart';
+import '../utils/validators.dart';
 import '../models/employee_model.dart';
 import '../models/department_model.dart';
 import '../constants/firestore_constants.dart';
@@ -32,6 +33,15 @@ class EmployeeManagementProvider with ChangeNotifier {
 
   /// Every employee, ignoring the search and status filter.
   List<EmployeeModel> get allEmployees => _employees;
+
+  List<EmployeeModel> _onboardedAdmins = [];
+
+  /// Everyone who has leave: the onboarded employees and sub admins, and the
+  /// onboarded admins, by name. What the leave screens (balances, past leave)
+  /// list; [allEmployees] stays employees and sub admins only.
+  List<EmployeeModel> get leaveEmployees =>
+      [..._employees.where((e) => e.isOnboarded), ..._onboardedAdmins]
+        ..sort((a, b) => a.name.compareTo(b.name));
   List<DepartmentModel> get departments => _departments;
   bool get isLoading => _isLoading;
   String get searchQuery => _searchQuery;
@@ -151,6 +161,23 @@ class EmployeeManagementProvider with ChangeNotifier {
       _employees.sort((a, b) => a.name.compareTo(b.name));
 
       _filteredEmployees = List.from(_employees);
+
+      // The admins who were onboarded: they have leave like everyone else and
+      // show on the leave screens (not in the employee list or its counts)
+      try {
+        final admins = await _firestore
+            .collection(FirestoreCollections.users)
+            .where('isAdmin', isEqualTo: true)
+            .get();
+        _onboardedAdmins = [
+          for (final doc in admins.docs)
+            if (doc.data()['isOnboarded'] == true)
+              EmployeeModel.fromJson({...doc.data(), 'id': doc.id}),
+        ];
+      } catch (e) {
+        print('Error fetching onboarded admins: $e');
+        _onboardedAdmins = [];
+      }
       notifyListeners();
     } catch (e) {
       _errorMessage = _getUserFriendlyErrorMessage(e);
@@ -354,6 +381,11 @@ class EmployeeManagementProvider with ChangeNotifier {
     bool isSubAdmin = false,
     List<String> subAdminPermissions = const [],
   }) async {
+    // Employees are created with a company address only
+    if (!Validators.isCompanyEmail(email)) {
+      return {'success': false, 'error': Validators.companyEmailMessage};
+    }
+
     FirebaseApp? secondaryApp;
     try {
       _setLoading(true);

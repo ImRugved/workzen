@@ -5,8 +5,13 @@ service cloud.firestore {
     // ============================================
     // HELPERS
     // ============================================
+    // Signed in with a company address (@humb.io, any letter case). Every rule
+    // below goes through this, so an account on another domain reads and writes
+    // nothing. Keep it in step with AppConstants.companyEmailDomain.
     function signedIn() {
-      return request.auth != null;
+      return request.auth != null &&
+        request.auth.token.email != null &&
+        request.auth.token.email.lower().matches('.*@humb[.]io');
     }
 
     function me() {
@@ -29,26 +34,34 @@ service cloud.firestore {
     // ============================================
     match /users/{userId} {
       // Allow authenticated users to read user documents (needed for admin queries and notifications)
-      allow read: if request.auth != null;
+      allow read: if signedIn();
 
-      // A user creates their own document at signup
-      allow create: if request.auth != null && request.auth.uid == userId;
+      // A user creates their own document at signup, as a plain employee. It
+      // can only say isAdmin true when the person proved they know the admin
+      // code (admin_claims/{uid} exists, see below), and can never make itself
+      // a sub admin or give itself permissions.
+      allow create: if signedIn() && request.auth.uid == userId &&
+        request.resource.data.get('isSubAdmin', false) != true &&
+        request.resource.data.get('isManager', false) != true &&
+        request.resource.data.get('subAdminPermissions', []).size() == 0 &&
+        (request.resource.data.get('isAdmin', false) != true ||
+          exists(/databases/$(database)/documents/admin_claims/$(userId)));
 
       // A user may update their own document, but never who is an admin / sub
       // admin or what a sub admin may access (only an admin changes those)
-      allow update: if request.auth != null && request.auth.uid == userId &&
+      allow update: if signedIn() && request.auth.uid == userId &&
         !request.resource.data.diff(resource.data).affectedKeys()
-          .hasAny(['isAdmin', 'isSubAdmin', 'subAdminPermissions']);
+          .hasAny(['isAdmin', 'isSubAdmin', 'subAdminPermissions', 'isManager']);
 
       // Allow FCM token cleanup for any authenticated user (stale token removal)
-      allow update: if request.auth != null &&
+      allow update: if signedIn() &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fcmToken']) &&
         request.resource.data.fcmToken == '';
 
       // Whoever sends someone a push notification adds 1 to that person's
       // unread count (the number on their app icon): only that field, only +1.
       // The owner sets it back to 0 through the own-document rule above.
-      allow update: if request.auth != null &&
+      allow update: if signedIn() &&
         request.resource.data.diff(resource.data).affectedKeys()
           .hasOnly(['unreadNotifications']) &&
         request.resource.data.unreadNotifications ==
@@ -63,7 +76,7 @@ service cloud.firestore {
       // but never change who is an admin / sub admin or their permissions
       allow update: if (hasPerm('manage_employees') || hasPerm('onboarding')) &&
         !request.resource.data.diff(resource.data).affectedKeys()
-          .hasAny(['isAdmin', 'isSubAdmin', 'subAdminPermissions']);
+          .hasAny(['isAdmin', 'isSubAdmin', 'subAdminPermissions', 'isManager']);
 
       // ============================================
       // USER SUBCOLLECTIONS
@@ -71,22 +84,29 @@ service cloud.firestore {
 
       // Requests subcollection - users manage their own leave/WFH/break requests
       match /requests/{requestId} {
-        allow read: if request.auth != null && request.auth.uid == userId;
+        allow read: if signedIn() && request.auth.uid == userId;
 
         // An employee can only file a request as "pending" with no admin remark,
         // and can withdraw it while it is still pending. They can never set or
         // change the status: only an admin or an allowed sub admin decides.
-        allow create: if request.auth != null && request.auth.uid == userId &&
+        allow create: if signedIn() && request.auth.uid == userId &&
           request.resource.data.status == 'pending' &&
           !('adminRemark' in request.resource.data);
-        allow delete: if request.auth != null && request.auth.uid == userId &&
+        allow delete: if signedIn() && request.auth.uid == userId &&
           resource.data.status == 'pending';
 
         // Sub admin with "approve leave requests" can read and decide them,
         // changing only the decision fields. Admins are covered by the
         // catch-all rule at the bottom.
         allow read: if hasPerm('leave_requests');
+        // A sub admin never decides their own request, nor one made by a sub
+        // admin or an admin: only an admin decides those.
         allow update: if hasPerm('leave_requests') &&
+          request.auth.uid != userId &&
+          get(/databases/$(database)/documents/users/$(userId)).data
+            .get('isAdmin', false) != true &&
+          get(/databases/$(database)/documents/users/$(userId)).data
+            .get('isSubAdmin', false) != true &&
           request.resource.data.diff(resource.data).affectedKeys()
             .hasOnly(['status', 'adminRemark']);
 
@@ -109,7 +129,7 @@ service cloud.firestore {
 
       // Leaves subcollection - leave balances (read-only for users)
       match /leaves/{leaveDocument} {
-        allow read: if request.auth != null && request.auth.uid == userId;
+        allow read: if signedIn() && request.auth.uid == userId;
         allow write: if false;
         // Sub admins: balances are changed by onboarding and by approving leave
         allow read: if hasPerm('manage_employees') || hasPerm('onboarding') ||
@@ -121,7 +141,7 @@ service cloud.firestore {
       // The employee keeps their own; sub admins who can see attendance or decide
       // leave requests rebuild it after their changes.
       match /attendance_summary/{monthDoc} {
-        allow read, write: if request.auth != null && request.auth.uid == userId;
+        allow read, write: if signedIn() && request.auth.uid == userId;
         allow read: if hasPerm('view_attendance') || hasPerm('manage_employees');
         allow write: if hasPerm('view_attendance') || hasPerm('leave_requests');
       }
@@ -130,13 +150,13 @@ service cloud.firestore {
       // an admin, or a sub admin with "company_info", writes them when choosing
       // the employee of the month
       match /achievements/{achievementId} {
-        allow read: if request.auth != null && request.auth.uid == userId;
+        allow read: if signedIn() && request.auth.uid == userId;
         allow read, write: if hasPerm('company_info');
       }
 
       // Security subcollection - users manage their own PIN, biometric and device
       match /security/{securityDocument} {
-        allow read, write: if request.auth != null && request.auth.uid == userId;
+        allow read, write: if signedIn() && request.auth.uid == userId;
         // Sub admin with "view and edit" can see and reset a registered device
         allow read, write: if hasPerm('manage_employees');
       }
@@ -147,12 +167,18 @@ service cloud.firestore {
       allow read: if hasPerm('leave_requests');
     }
 
+    // The newest entries of every Info card at once (the Notifications screen
+    // reads them with a collection group query)
+    match /{path=**}/entries/{entryId} {
+      allow read: if signedIn();
+    }
+
     // ============================================
     // DEPARTMENTS COLLECTION
     // ============================================
     match /departments/{departmentId} {
       // All authenticated users can read departments
-      allow read: if request.auth != null;
+      allow read: if signedIn();
       allow write: if hasPerm('departments');
     }
 
@@ -161,9 +187,63 @@ service cloud.firestore {
     // ============================================
     // Everyone signed in reads it; admins write everything, a sub admin only the
     // part an admin granted.
+    // The admin signup code, saved only as a salted hash. Only an admin reads or
+    // changes the hash. The salt it was made with is readable by any signed-in
+    // user, because someone signing up needs it to hash the code they typed.
+    match /organization_details/admin_access {
+      allow read, write: if isAdmin();
+    }
+
+    match /organization_details/admin_code_salt {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
+    // Written at signup by someone who typed an admin code. It is accepted only
+    // when the hash they send equals the stored one, which is how the rules
+    // check the code without ever exposing it. The owner and admins read it.
+    match /admin_claims/{userId} {
+      allow create: if signedIn() && request.auth.uid == userId &&
+        request.resource.data.keys().hasOnly(['codeHash', 'createdAt']) &&
+        exists(/databases/$(database)/documents/organization_details/admin_access) &&
+        request.resource.data.codeHash ==
+          get(/databases/$(database)/documents/organization_details/admin_access).data.codeHash;
+      allow read: if signedIn() && (request.auth.uid == userId || isAdmin());
+    }
+
     match /organization_details/leave_config {
       allow read: if signedIn();
       allow write: if hasPerm('leave_config');
+    }
+
+    // Cards an admin adds to the Info tab, each with its own entries (title, text,
+    // date). Everyone signed in reads them; an admin, or a sub admin with the
+    // "company_info" permission, writes them.
+    match /organization_details/info_sections {
+      allow read: if signedIn();
+
+      match /items/{sectionId} {
+        allow read: if signedIn();
+        allow write: if hasPerm('company_info');
+
+        match /entries/{entryId} {
+          allow read: if signedIn();
+          allow write: if hasPerm('company_info');
+        }
+      }
+    }
+
+    // Who is on leave: a copy of each approved leave that has not ended, with
+    // only the name and the days, for the "on leave today" card. Everyone
+    // signed in reads it; whoever approves or adds leave (an admin, or a sub
+    // admin with "approve leave requests") writes it.
+    match /organization_details/leave_calendar {
+      allow read: if signedIn();
+
+      match /items/{requestId} {
+        allow read: if signedIn();
+        allow write: if hasPerm('leave_requests');
+      }
     }
 
     match /organization_details/office_hours {
@@ -241,18 +321,18 @@ service cloud.firestore {
     // ============================================
     match /attendance/{document} {
       // Users read their own attendance records
-      allow read: if request.auth != null &&
+      allow read: if signedIn() &&
         request.auth.uid == resource.data.userId;
 
       // A punch in creates the record as "pending" (checked in, not yet out).
       // Employees can never create an "absent" / "half-day" / "on-leave" record.
-      allow create: if request.auth != null &&
+      allow create: if signedIn() &&
         request.resource.data.userId == request.auth.uid &&
         request.resource.data.status == 'pending';
 
       // A punch in / out updates their own record, and the status can only be
       // "pending" or "present". Marking absent is done by an admin.
-      allow update: if request.auth != null &&
+      allow update: if signedIn() &&
         resource.data.userId == request.auth.uid &&
         request.resource.data.userId == request.auth.uid &&
         request.resource.data.status in ['pending', 'present'];

@@ -9,6 +9,7 @@ import '../models/notification_feed_item.dart';
 import '../utils/logger.dart';
 import 'auth_provider.dart';
 import 'company_info_provider.dart';
+import 'info_sections_provider.dart';
 import 'organization_provider.dart';
 
 /// What the Notifications screen shows, and what the bell on the home screens
@@ -26,6 +27,7 @@ class NotificationFeedProvider with ChangeNotifier {
   final GetStorage _storage = GetStorage();
 
   CompanyInfoProvider? _info;
+  InfoSectionsProvider? _sections;
   OrganizationProvider? _org;
   String? _uid;
 
@@ -45,8 +47,10 @@ class NotificationFeedProvider with ChangeNotifier {
     required CompanyInfoProvider info,
     required AuthProvider auth,
     required OrganizationProvider org,
+    required InfoSectionsProvider sections,
   }) {
     _info = info;
+    _sections = sections;
     _org = org;
 
     final uid = auth.user?.uid;
@@ -166,6 +170,43 @@ class NotificationFeedProvider with ChangeNotifier {
             time: announcement.createdAt,
             createdById: announcement.createdById,
             announcement: announcement,
+          ),
+        );
+      }
+    }
+
+    // New entries of the cards an admin added; they do not expire
+    final sections = _sections;
+    if (sections != null) {
+      // A card added in the last 30 days is news too (an older one is just on
+      // the Info tab)
+      final recentCardLimit = now.subtract(const Duration(days: 30));
+      for (final section in sections.sections) {
+        if (!section.isActive || section.createdAt.isBefore(recentCardLimit)) {
+          continue;
+        }
+        list.add(
+          NotificationFeedItem(
+            id: 'info_card_${section.id}',
+            type: NotificationFeedType.info,
+            isActive: true,
+            time: section.createdAt,
+            createdById: section.createdById,
+            infoSection: section,
+          ),
+        );
+      }
+
+      for (final item in sections.recentEntries) {
+        list.add(
+          NotificationFeedItem(
+            id: 'info_${item.entry.id}',
+            type: NotificationFeedType.info,
+            isActive: true,
+            time: item.entry.createdAt,
+            createdById: item.entry.createdById,
+            infoEntry: item.entry,
+            infoSection: item.section,
           ),
         );
       }

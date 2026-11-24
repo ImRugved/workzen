@@ -3,6 +3,7 @@ import 'package:local_auth/local_auth.dart';
 import 'package:workzen/utils/logger.dart';
 import '../constants/firestore_constants.dart';
 import '../models/security_settings_model.dart';
+import '../utils/secret_hasher.dart';
 
 class AuthSecurityService {
   final LocalAuthentication _localAuth = LocalAuthentication();
@@ -127,14 +128,18 @@ class AuthSecurityService {
   // Save App Unlock PIN (6 digits - mandatory)
   Future<bool> saveAppUnlockPIN(String userId, String pin) async {
     try {
-      // In production, PIN should be hashed before storing
+      // Only a salted hash is stored, never the PIN
+      final salt = SecretHasher.newSalt();
       await _firestore
           .collection(FirestoreCollections.users)
           .doc(userId)
           .collection(FirestoreSubCollections.security)
           .doc(FirestoreDocs.securitySettings)
           .set({
-            'appUnlockPin': pin,
+            'appUnlockPinHash': SecretHasher.hash(pin, salt),
+            'appUnlockPinSalt': salt,
+            // Removes a PIN saved earlier as plain text
+            'appUnlockPin': FieldValue.delete(),
             'hasAppUnlockPin': true,
             'updatedAt': FieldValue.serverTimestamp(),
           }, SetOptions(merge: true));
@@ -149,7 +154,18 @@ class AuthSecurityService {
   Future<bool> verifyAppUnlockPIN(String userId, String pin) async {
     try {
       final settings = await getSecuritySettings(userId);
-      if (settings != null && settings.appUnlockPin == pin) {
+      if (settings == null) return false;
+
+      final hash = settings.appUnlockPinHash;
+      final salt = settings.appUnlockPinSalt;
+      if (hash != null && salt != null) {
+        return SecretHasher.matches(pin, salt, hash);
+      }
+
+      // A PIN saved before hashing existed: accept it once, and replace it
+      // with a hash right away so it is no longer readable in the database
+      if (settings.appUnlockPin != null && settings.appUnlockPin == pin) {
+        await saveAppUnlockPIN(userId, pin);
         return true;
       }
       return false;

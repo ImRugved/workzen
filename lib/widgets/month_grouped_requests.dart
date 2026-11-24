@@ -17,12 +17,18 @@ class MonthGroupedRequestList extends StatelessWidget {
   final bool isAdmin;
   final bool canApproveReject;
 
+  /// Decides per request whether it can be approved or rejected here; when
+  /// given it replaces [canApproveReject]. (Nobody decides their own request,
+  /// and a sub admin does not decide an admin's or another sub admin's.)
+  final bool Function(RequestModel request)? canDecide;
+
   const MonthGroupedRequestList({
     super.key,
     required this.requests,
     required this.padding,
     this.isAdmin = false,
     this.canApproveReject = false,
+    this.canDecide,
   });
 
   @override
@@ -43,7 +49,7 @@ class MonthGroupedRequestList extends StatelessWidget {
         return RequestCard(
           request: item as RequestModel,
           isAdmin: isAdmin,
-          canApproveReject: canApproveReject,
+          canApproveReject: canDecide?.call(item) ?? canApproveReject,
         );
       },
     );

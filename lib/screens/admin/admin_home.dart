@@ -25,6 +25,8 @@ import '../../constants/constant_colors.dart';
 import '../../constants/app_theme.dart';
 import '../../constants/constant_button.dart';
 import '../../providers/update_check_provider.dart';
+import '../../widgets/on_leave_today_banner.dart';
+import '../../widgets/reporting_manager_banner.dart';
 import '../../widgets/update_banner.dart';
 import '../../utils/logger.dart';
 
@@ -288,6 +290,10 @@ class _AdminHomeState extends State<AdminHome> {
                           ],
                         ),
                       ),
+                      // Who the admin / sub admin reports to
+                      const ReportingManagerBanner(),
+                      // Who is on leave today (nothing when nobody is)
+                      const OnLeaveTodayBanner(),
                       SizedBox(height: 16.h),
 
                       // The admin's own punch times and month attendance calendar

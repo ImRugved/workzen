@@ -96,9 +96,7 @@ class DashboardProvider with ChangeNotifier {
     final year = _year;
     // Every onboarded employee, whatever search or filter the employee
     // management screen has on
-    final employees = empProvider.allEmployees
-        .where((e) => e.isOnboarded)
-        .toList();
+    final employees = empProvider.leaveEmployees;
     var missing = 0;
     // Employees whose leave document has no unpaid leave count yet (documents
     // made before unpaid leave existed)

@@ -7,11 +7,13 @@ import '../models/security_settings_model.dart';
 import '../models/user_model.dart';
 import '../services/auth_security_service.dart';
 import '../utils/logger.dart';
+import 'reporting_manager_provider.dart';
 
 /// State of the employee details screen (one employee at a time): the loaded
 /// user and security settings, whether the admin is editing, the values being
 /// edited and the sub admin access being changed. Scoped to the screen.
 class EmployeeDetailsProvider with ChangeNotifier {
+  // (the reporting manager is changed through ReportingManagerProvider)
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   final AuthSecurityService _securityService = AuthSecurityService();
 
@@ -64,6 +66,7 @@ class EmployeeDetailsProvider with ChangeNotifier {
 
       final granted = data?[Permissions.field];
       _permissions = granted is List ? Set<String>.from(granted) : {};
+      _isManager = data?['isManager'] == true;
       _syncDraftFromUser();
     } catch (e) {
       logDebug('Error loading employee details: $e');
@@ -128,6 +131,36 @@ class EmployeeDetailsProvider with ChangeNotifier {
   void setAllPermissions(bool all) {
     _permissions = all ? Permissions.all.toSet() : <String>{};
     notifyListeners();
+  }
+
+  bool _isSavingManager = false;
+  bool _isManager = false;
+  bool get isSavingManager => _isSavingManager;
+
+  /// Whether this employee is a reporting manager now.
+  bool get isManager => _isManager;
+
+  /// Makes this admin / sub admin a reporting manager (their name shows on every
+  /// dashboard), or takes it off. Saved at once; only an admin can do it (see
+  /// firestore.rules). Returns false when it failed.
+  Future<bool> setManager(
+    String employeeId,
+    bool isManager,
+    ReportingManagerProvider managers,
+  ) async {
+    _isSavingManager = true;
+    notifyListeners();
+
+    // Making someone the manager takes it off whoever was before
+    final saved = isManager
+        ? await managers.changeManager(employeeId)
+        : await managers.removeManager(employeeId);
+    // The page shows the saved value
+    if (saved) _isManager = isManager;
+
+    _isSavingManager = false;
+    notifyListeners();
+    return saved;
   }
 
   Future<bool> savePermissions(String employeeId) async {

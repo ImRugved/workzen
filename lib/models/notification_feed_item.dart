@@ -1,6 +1,7 @@
 import 'announcement_model.dart';
 import 'birthday_model.dart';
 import 'employee_of_month_model.dart';
+import 'info_section_model.dart';
 import 'newsletter_model.dart';
 
 /// What a card on the Notifications screen is about.
@@ -9,6 +10,9 @@ enum NotificationFeedType {
   employeeOfMonth,
   announcement,
   newsletter,
+
+  /// A new entry in an Info card an admin added.
+  info,
 }
 
 /// One card on the Notifications screen: today's birthdays, an employee of the
@@ -31,6 +35,10 @@ class NotificationFeedItem {
   final AnnouncementModel? announcement;
   final NewsletterModel? newsletter;
 
+  /// An Info card entry and the card it is in.
+  final InfoEntryModel? infoEntry;
+  final InfoSectionModel? infoSection;
+
   const NotificationFeedItem({
     required this.id,
     required this.type,
@@ -41,5 +49,7 @@ class NotificationFeedItem {
     this.employeeOfMonth,
     this.announcement,
     this.newsletter,
+    this.infoEntry,
+    this.infoSection,
   });
 }

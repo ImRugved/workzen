@@ -14,8 +14,8 @@ import '../../../constants/permissions.dart';
 import 'package:intl/intl.dart';
 import '../../../models/attendance_model.dart';
 import '../../../models/office_hours_model.dart';
-import '../../../widgets/department_role_manager.dart';
 import '../../../widgets/holiday_calendar_card.dart';
+import '../../../widgets/my_leave_balance_section.dart';
 import '../../../widgets/office_location_form.dart';
 import '../../../widgets/donut_stat_card.dart';
 import '../../../widgets/employee_name_sheet.dart';
@@ -139,44 +139,23 @@ class _AdminSettingScreenState extends State<AdminSettingScreen> {
                         SizedBox(height: 16.h),
                       ],
 
+                      // The admin's own leave, when they were onboarded and so
+                      // have leave (nothing is shown otherwise)
+                      const MyLeaveBalanceSection(),
+
                       // 1. Today's Attendance
                       if (auth.can(Permissions.viewAttendance))
                         _buildAttendanceSection(empProvider, attProvider),
 
                       // 2. Department & Roles
                       if (auth.can(Permissions.departments)) ...[
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _buildSectionHeader(
-                                'Departments & Roles',
-                                Icons.business,
-                              ),
-                            ),
-                            if (empProvider.departments.isNotEmpty)
-                              TextButton.icon(
-                                onPressed: () =>
-                                    DepartmentRoleManager.showAddDepartmentDialog(
-                                      context,
-                                      empProvider,
-                                    ),
-                                icon: Icon(
-                                  Icons.add,
-                                  size: 18.r,
-                                  color: ConstColors.primaryDeep,
-                                ),
-                                label: Text(
-                                  'Add',
-                                  style: getTextTheme().labelLarge?.copyWith(
-                                    fontWeight: FontWeight.bold,
-                                    color: ConstColors.primaryDeep,
-                                  ),
-                                ),
-                              ),
-                          ],
+                        _buildSectionHeader(
+                          'Departments & Roles',
+                          Icons.business,
                         ),
                         SizedBox(height: 10.h),
-                        _buildDepartmentSection(empProvider),
+                        // Only the counts here; the page has every card
+                        _buildDepartmentSummary(empProvider),
                         SizedBox(height: 24.h),
                       ],
 
@@ -564,163 +543,66 @@ class _AdminSettingScreenState extends State<AdminSettingScreen> {
   }
 
   // --- 2. Department & Roles ---
-  Widget _buildDepartmentSection(EmployeeManagementProvider provider) {
-    if (provider.departments.isEmpty) {
-      return NeuCard(
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 16.h),
-          child: Column(
-            children: [
-              Container(
-                padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 12.h),
-                decoration: BoxDecoration(
-                  color: ConstColors.primary.withValues(alpha: 0.1),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  Icons.business,
-                  size: 28.r,
-                  color: ConstColors.primaryDeep,
-                ),
-              ),
-              SizedBox(height: 10.h),
-              Text(
-                'No departments yet',
-                style: getTextTheme().titleSmall?.copyWith(
-                  fontWeight: FontWeight.bold,
-                  color: ConstColors.textColor,
-                ),
-              ),
-              SizedBox(height: 4.h),
-              Text(
-                'Add your first department. You can add roles to it afterwards.',
-                textAlign: TextAlign.center,
-                style: getTextTheme().bodySmall?.copyWith(
-                  color: ConstColors.textColorLight,
-                ),
-              ),
-              SizedBox(height: 14.h),
-              SizedBox(
-                width: double.infinity,
-                child: ConstantButton(
-                  text: 'Add Department',
-                  onPressed: () =>
-                      DepartmentRoleManager.showAddDepartmentDialog(
-                        context,
-                        provider,
-                      ),
-                  icon: Icon(
-                    Icons.add,
-                    size: 20.r,
+  // One card with the counts ("3 departments • 10 roles"); tapping opens the
+  // page with every department and its roles
+  Widget _buildDepartmentSummary(EmployeeManagementProvider provider) {
+    final departments = provider.departments.length;
+    final roles = provider.departments.fold<int>(
+      0,
+      (sum, dept) => sum + dept.roles.length,
+    );
+
+    return NeuCard(
+      onTap: () => Get.toNamed('/departments_roles_screen'),
+      padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 14.h),
+      child: Row(
+        children: [
+          Container(
+            width: 40.r,
+            height: 40.r,
+            decoration: BoxDecoration(
+              color: ConstColors.lightShade,
+              borderRadius: BorderRadius.circular(10.r),
+            ),
+            child: Icon(
+              Icons.business,
+              size: 22.r,
+              color: ConstColors.primaryDeep,
+            ),
+          ),
+          SizedBox(width: 12.w),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  departments == 0
+                      ? 'No departments yet'
+                      : '$departments ${departments == 1 ? 'department' : 'departments'}'
+                            '  •  $roles ${roles == 1 ? 'role' : 'roles'}',
+                  style: getTextTheme().bodyMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
                     color: ConstColors.textColor,
                   ),
-                  backgroundColor: ConstColors.primary,
                 ),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    // One tappable card per department; tapping opens its manage sheet
-    return Column(
-      children: provider.departments.map((dept) {
-        final empCount = provider.employees
-            .where((e) => e.department == dept.name)
-            .length;
-
-        return Padding(
-          padding: EdgeInsets.symmetric(vertical: 5.h),
-          child: NeuCard(
-            onTap: () => DepartmentRoleManager.showManageSheet(
-              context,
-              provider,
-              dept,
-            ),
-            child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 10.h),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        width: 36.r,
-                        height: 36.r,
-                        decoration: BoxDecoration(
-                          color: ConstColors.lightShade,
-                          borderRadius: BorderRadius.circular(10.r),
-                        ),
-                        child: Icon(
-                          Icons.business,
-                          size: 20.r,
-                          color: ConstColors.primaryDeep,
-                        ),
-                      ),
-                      SizedBox(width: 10.w),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              dept.name,
-                              overflow: TextOverflow.ellipsis,
-                              style: getTextTheme().bodyMedium?.copyWith(
-                                fontWeight: FontWeight.bold,
-                                color: ConstColors.textColor,
-                              ),
-                            ),
-                            Text(
-                              '$empCount ${empCount == 1 ? 'employee' : 'employees'}'
-                              '  •  ${dept.roles.length} ${dept.roles.length == 1 ? 'role' : 'roles'}',
-                              style: getTextTheme().bodySmall?.copyWith(
-                                color: ConstColors.textColorLight,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Icon(
-                        Icons.chevron_right,
-                        size: 22.r,
-                        color: ConstColors.textColorLight,
-                      ),
-                    ],
+                Text(
+                  departments == 0
+                      ? 'Tap to add your first department'
+                      : 'Tap to see, add and edit them',
+                  style: getTextTheme().bodySmall?.copyWith(
+                    color: ConstColors.textColorLight,
                   ),
-                  if (dept.roles.isNotEmpty) ...[
-                    SizedBox(height: 8.h),
-                    Wrap(
-                      spacing: 6.w,
-                      runSpacing: 4.h,
-                      children: [
-                        for (final role in dept.roles)
-                          Container(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: 8.w,
-                              vertical: 3.h,
-                            ),
-                            decoration: BoxDecoration(
-                              color: ConstColors.lightShade,
-                              borderRadius: BorderRadius.circular(10.r),
-                            ),
-                            child: Text(
-                              role,
-                              style: getTextTheme().labelSmall?.copyWith(
-                                fontWeight: FontWeight.w600,
-                                color: ConstColors.textColor,
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ],
-                ],
-              ),
+                ),
+              ],
             ),
           ),
-        );
-      }).toList(),
+          Icon(
+            Icons.chevron_right,
+            size: 22.r,
+            color: ConstColors.textColorLight,
+          ),
+        ],
+      ),
     );
   }
 

@@ -246,7 +246,8 @@ class UserProvider extends ChangeNotifier {
       for (final doc in snapshot.docs) {
         final data = doc.data();
         final user = UserModel.fromJson(data);
-        if (user.role == AppConstants.adminRole || user.isAdmin) continue;
+        // Admins and sub admins are onboarded like employees: they get the
+        // same leave setup, so they can apply for leave too
         candidates.add((user, data['isOnboarded'] == true));
       }
 
