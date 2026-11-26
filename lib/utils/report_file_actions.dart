@@ -21,6 +21,12 @@ Future<void> showReportFileOptions(
   File file, {
   required bool isPdf,
 }) async {
+  // iPad shows the share sheet as a popover and needs the spot it comes from
+  final box = context.findRenderObject() as RenderBox?;
+  final shareOrigin = box == null || !box.hasSize
+      ? null
+      : box.localToGlobal(Offset.zero) & box.size;
+
   final action = await showModalBottomSheet<_ReportAction>(
     context: context,
     backgroundColor: ConstColors.white,
@@ -105,6 +111,7 @@ Future<void> showReportFileOptions(
             title: 'Attendance report',
             subject: 'Attendance report',
             files: [XFile(file.path, mimeType: mime)],
+            sharePositionOrigin: shareOrigin,
           ),
         );
     }
