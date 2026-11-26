@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
-import 'package:open_file/open_file.dart';
-import 'package:share_plus/share_plus.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import '../../utils/report_file_actions.dart';
 
 import '../../models/attendance_model.dart';
 import '../../models/office_hours_model.dart';
@@ -232,6 +231,17 @@ class _AdminAttendanceScreenState extends State<AdminAttendanceScreen> {
 
   // Builds the report for the current filter (every employee, or the chosen
   // one, over the chosen dates) and writes it in the chosen format
+  // The length of one office day from the admin's office hours, or null
+  Duration? _dailyHours() {
+    final office = context.read<OrganizationProvider>().officeHours;
+    if (office == null) return null;
+    return Duration(
+      minutes:
+          (office.endTime.hour * 60 + office.endTime.minute) -
+          (office.startTime.hour * 60 + office.startTime.minute),
+    );
+  }
+
   Future<void> _export(String format) async {
     final employees = _filter.selectedEmployee != null
         ? [_filter.selectedEmployee!]
@@ -247,6 +257,8 @@ class _AdminAttendanceScreenState extends State<AdminAttendanceScreen> {
         employees: employees,
         range: _filter.range,
         employeeLabel: _filter.selectedEmployee?.name ?? 'All employees',
+        // Hours of one office day (10:00 to 19:00 is 9h), for the weekly limit
+        dailyHours: _dailyHours(),
       );
 
       if (report.rows.isEmpty) {
@@ -258,32 +270,13 @@ class _AdminAttendanceScreenState extends State<AdminAttendanceScreen> {
       }
 
       final exporter = AttendanceExportService();
-      if (format == 'pdf') {
-        final file = await exporter.toPdf(report);
-        await OpenFile.open(file.path);
-      } else {
-        // Opening an .xlsx directly hands it to whichever app the phone picks
-        // (some phones pick an unrelated one), so the share sheet is used: the
-        // admin chooses Excel, Sheets, Drive, mail or Save to device
-        final file = await exporter.toExcel(report);
-        await SharePlus.instance.share(
-          ShareParams(
-            title: 'Attendance report',
-            subject: 'Attendance report',
-            files: [
-              XFile(
-                file.path,
-                mimeType:
-                    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-              ),
-            ],
-          ),
-        );
-      }
-
-      ConstantSnackbar.showSuccess(
-        title: '${format == 'pdf' ? 'PDF' : 'Excel sheet'} exported',
-      );
+      final isPdf = format == 'pdf';
+      final file = isPdf
+          ? await exporter.toPdf(report)
+          : await exporter.toExcel(report);
+      if (!mounted) return;
+      // The admin chooses: download to the phone, open it, or share it
+      await showReportFileOptions(context, file, isPdf: isPdf);
     } catch (e) {
       logDebug('Error exporting attendance: $e');
       ConstantSnackbar.showError(title: 'Error exporting attendance');

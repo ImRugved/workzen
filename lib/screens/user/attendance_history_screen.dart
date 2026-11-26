@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:intl/intl.dart';
-import 'package:open_file/open_file.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -20,8 +19,11 @@ import '../../models/monthly_attendance_summary.dart';
 import '../../providers/attendance_history_provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/my_data_provider.dart';
+import '../../providers/organization_provider.dart';
+import '../../utils/attendance_pdf_summary.dart';
 import '../../utils/leave_month_utils.dart';
 import '../../utils/logger.dart';
+import '../../utils/report_file_actions.dart';
 
 // status key -> label, in the order shown by the filter chips
 const Map<String, String> _statusLabels = {
@@ -152,7 +154,8 @@ class _HistoryView extends StatelessWidget {
 
   Future<void> _exportPdf(BuildContext context) async {
     final provider = context.read<AttendanceHistoryProvider>();
-    final rows = provider.visibleRows(_statusLabels);
+    // From the first day to the last, whatever order the table is shown in
+    final rows = provider.exportRows(_statusLabels);
 
     if (rows.isEmpty) {
       ConstantSnackbar.show(
@@ -166,6 +169,16 @@ class _HistoryView extends StatelessWidget {
     try {
       final name = context.read<AuthProvider>().userModel!.name;
       final dateFmt = DateFormat('dd MMM yyyy');
+      // Hours of one office day (end time minus start time: 10:00 to 19:00 is
+      // 9h), null while the admin has not set office hours
+      final office = context.read<OrganizationProvider>().officeHours;
+      final dailyHours = office == null
+          ? null
+          : Duration(
+              minutes:
+                  (office.endTime.hour * 60 + office.endTime.minute) -
+                  (office.startTime.hour * 60 + office.startTime.minute),
+            );
 
       final pdf = pw.Document();
       pdf.addPage(
@@ -196,6 +209,17 @@ class _HistoryView extends StatelessWidget {
               '${dateFmt.format(provider.from)} - ${dateFmt.format(provider.to)}',
             ),
             pw.SizedBox(height: 14),
+            // The summary covers the whole period, whatever the status filter
+            // or search shows in the table below
+            buildAttendancePdfSummary(
+              provider.paySummary(dailyHours: dailyHours),
+            ),
+            pw.SizedBox(height: 16),
+            pw.Text(
+              'Daily attendance',
+              style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold),
+            ),
+            pw.SizedBox(height: 6),
             pw.TableHelper.fromTextArray(
               headerDecoration: const pw.BoxDecoration(
                 color: PdfColors.blue300,
@@ -266,58 +290,6 @@ class _HistoryView extends StatelessWidget {
               ),
               pw.SizedBox(height: 18),
             ],
-            // The summary covers the whole period, whatever the status filter
-            // or search shows in the table above
-            pw.Text(
-              'Summary (${dateFmt.format(provider.from)} - ${dateFmt.format(provider.to)})',
-              style: pw.TextStyle(
-                fontSize: 13,
-                fontWeight: pw.FontWeight.bold,
-              ),
-            ),
-            pw.SizedBox(height: 6),
-            pw.TableHelper.fromTextArray(
-              headerDecoration: const pw.BoxDecoration(
-                color: PdfColors.blue300,
-              ),
-              headerStyle: pw.TextStyle(
-                color: PdfColors.white,
-                fontWeight: pw.FontWeight.bold,
-              ),
-              cellStyle: const pw.TextStyle(fontSize: 10),
-              cellAlignments: {
-                0: pw.Alignment.centerLeft,
-                1: pw.Alignment.centerRight,
-              },
-              headers: ['Status', 'Days'],
-              data: [
-                for (final e in _statusLabels.entries)
-                  [e.value, '${provider.count(e.key)}'],
-                ['Total days', '${provider.allRows.length}'],
-                [
-                  'Days attended (present, late, half day, WFH)',
-                  '${provider.count('present') + provider.count('late') + provider.count('halfDay') + provider.count('wfh')}',
-                ],
-                [
-                  'Total hours worked',
-                  _hours(
-                    provider.allRows.fold<Duration>(
-                      Duration.zero,
-                      (sum, r) => sum + (r.day.worked ?? Duration.zero),
-                    ),
-                  ),
-                ],
-                [
-                  'Total extra hours (after office end time)',
-                  _hours(
-                    provider.allRows.fold<Duration>(
-                      Duration.zero,
-                      (sum, r) => sum + (r.day.shownExtra ?? Duration.zero),
-                    ),
-                  ),
-                ],
-              ],
-            ),
           ],
         ),
       );
@@ -327,8 +299,9 @@ class _HistoryView extends StatelessWidget {
           'attendance_${name.replaceAll(' ', '_')}_${DateFormat('dd_MM_yyyy').format(DateTime.now())}.pdf';
       final file = File('${dir.path}/$fileName');
       await file.writeAsBytes(await pdf.save());
-      await OpenFile.open(file.path);
-      ConstantSnackbar.showSuccess(title: 'PDF generated successfully');
+      if (!context.mounted) return;
+      // Download to the phone, open it, or share it
+      await showReportFileOptions(context, file, isPdf: true);
     } catch (e) {
       logDebug('Error generating PDF: $e');
       ConstantSnackbar.showError(title: 'Error generating PDF');

@@ -413,6 +413,9 @@ class AuthProvider with ChangeNotifier, WidgetsBindingObserver {
   }
 
   Future<void> logout() async {
+    // Waits until the listener on the user's own document is really closed,
+    // so it cannot fail with "permission denied" once the sign out happens
+    await _userDocSub?.cancel();
     _stopListeningToUserDoc();
     try {
       if (_user != null) {

@@ -22,7 +22,9 @@ class AdminAttendanceFilterProvider with ChangeNotifier {
   Stream<List<AttendanceModel>>? _stream;
   bool _isLoading = false;
   String? _selectedEmployeeId;
-  AttendancePeriod _period = AttendancePeriod.today;
+  // The screen opens on today; the month and the others are in the filter
+  static const AttendancePeriod defaultPeriod = AttendancePeriod.today;
+  AttendancePeriod _period = defaultPeriod;
   DateTimeRange? _customRange;
   List<UserModel> _employees = [];
 
@@ -47,7 +49,7 @@ class AdminAttendanceFilterProvider with ChangeNotifier {
 
   /// True when anything other than "Today, all employees" is chosen.
   bool get isFiltered =>
-      _selectedEmployeeId != null || _period != AttendancePeriod.today;
+      _selectedEmployeeId != null || _period != defaultPeriod;
 
   /// The employee being shown, or null for all of them.
   UserModel? get selectedEmployee {
@@ -131,7 +133,7 @@ class AdminAttendanceFilterProvider with ChangeNotifier {
   }
 
   /// Back to today, all employees.
-  void reset() => apply(period: AttendancePeriod.today);
+  void reset() => apply(period: defaultPeriod);
 
   /// Attendance inside the chosen dates (and of the chosen employee), latest
   /// day first.

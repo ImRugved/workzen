@@ -5,7 +5,9 @@ import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
+import '../models/attendance_pay_summary.dart';
 import '../models/monthly_attendance_summary.dart';
+import '../utils/attendance_pdf_summary.dart';
 import '../utils/leave_month_utils.dart';
 import 'attendance_report_service.dart';
 
@@ -21,6 +23,10 @@ class AttendanceExportService {
       (d == null || d == Duration.zero)
       ? '-'
       : '${d.inHours}h ${d.inMinutes.remainder(60)}m';
+
+  // Days as a number: "27", or "27.5" when a half day is in it
+  static String _days(double value) =>
+      value % 1 == 0 ? value.toInt().toString() : value.toStringAsFixed(1);
 
   static String _period(AttendanceReport r) =>
       '${_date.format(r.from)} - ${_date.format(r.to)}';
@@ -41,6 +47,8 @@ class AttendanceExportService {
   static List<String> _summaryHeaders() => [
     'Employee',
     'Emp ID',
+    'Paid Days',
+    'Unpaid Days',
     'Working Days',
     'Present',
     'Late',
@@ -63,6 +71,8 @@ class AttendanceExportService {
   static List<String> _summaryRow(EmployeeAttendanceTotals t) => [
     t.employee.name,
     t.employee.employeeId ?? '-',
+    _days(t.pay.paidDays),
+    _days(t.pay.unpaidDays),
     '${t.workingDays}',
     '${t.count('present')}',
     '${t.count('late')}',
@@ -85,6 +95,8 @@ class AttendanceExportService {
   static List<String> _totalRow(AttendanceReport r) => [
     'Total',
     '',
+    _days(r.overallPaidDays),
+    _days(r.overallUnpaidDays),
     '${r.overallWorkingDays}',
     '${r.overallCount('present')}',
     '${r.overallCount('late')}',
@@ -220,6 +232,18 @@ class AttendanceExportService {
           pw.Text('Employees: ${report.employeeLabel}'),
           pw.SizedBox(height: 14),
 
+          // One employee: the same paid / unpaid summary as the employee's own
+          // PDF
+          if (report.isSingleEmployee) ...[
+            pw.Text(
+              'Paid and unpaid days',
+              style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold),
+            ),
+            pw.SizedBox(height: 6),
+            buildAttendancePdfSummary(report.totals.first.pay),
+            pw.SizedBox(height: 16),
+          ],
+
           pw.Text(
             'Summary',
             style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold),
@@ -231,17 +255,20 @@ class AttendanceExportService {
               for (final t in report.totals) _summaryRow(t),
               if (report.totals.length > 1) _totalRow(report),
             ],
-            // 19 columns: a smaller font keeps them on one page width
+            // 21 columns: a smaller font keeps them on one page width
             fontSize: 7,
             leftAligned: const [0],
           ),
           pw.SizedBox(height: 4),
           pw.Text(
-            'Days counted: ${report.totalDays}. Working Days leave out '
+            'Paid Days = present + late + WFH + half days at 0.5 + paid leave '
+            '(PL, SL, CL, comp off) + holidays + weekly offs; Unpaid Days = UL '
+            '+ absent. Days counted: ${report.totalDays}. Working Days leave out '
             'holidays and the weekly off (Saturday, Sunday). Leave is the '
             'total of PL, SL, CL and UL (unpaid); Comp Off is leave taken from earned comp '
-            'off. Hours are worked time after breaks; Extra Hrs is time worked '
-            'after the office end time.',
+            'off. Hours are worked time after breaks; Extra Hrs is the time '
+            'worked above the weekly limit (working days a week × hours of an '
+            'office day, 45h for 5 × 9h).',
             style: const pw.TextStyle(fontSize: 8),
           ),
           pw.SizedBox(height: 18),
@@ -291,74 +318,262 @@ class AttendanceExportService {
     final withEmployee = !report.isSingleEmployee;
     final excel = Excel.createExcel();
 
-    final headerStyle = CellStyle(
-      bold: true,
-      backgroundColorHex: ExcelColor.fromHexString('#8DBFF5'),
+    // --- Look of the sheets ---
+    final line = Border(
+      borderStyle: BorderStyle.Thin,
+      borderColorHex: ExcelColor.fromHexString('#B8C2D0'),
     );
-    final boldStyle = CellStyle(bold: true);
+    CellStyle style({
+      bool bold = false,
+      String? background,
+      HorizontalAlign align = HorizontalAlign.Left,
+      int? size,
+      String? color,
+      bool italic = false,
+      bool bordered = true,
+    }) => CellStyle(
+      bold: bold,
+      italic: italic,
+      fontSize: size,
+      fontColorHex: ExcelColor.fromHexString(color ?? '#000000'),
+      backgroundColorHex: background == null
+          ? ExcelColor.none
+          : ExcelColor.fromHexString(background),
+      horizontalAlign: align,
+      verticalAlign: VerticalAlign.Center,
+      leftBorder: bordered ? line : null,
+      rightBorder: bordered ? line : null,
+      topBorder: bordered ? line : null,
+      bottomBorder: bordered ? line : null,
+    );
 
-    // Writes a row of texts, styling every cell when [style] is given
-    void writeRow(
+    const headerBlue = '#8DBFF5';
+    const totalBlue = '#E3EFFC';
+
+    // Writes one cell. A number is written as a number so it can be summed in
+    // the sheet, unless [asText] (an employee id like 023 must stay as typed).
+    void put(
       Sheet sheet,
-      int rowIndex,
-      List<String> values, {
-      CellStyle? style,
+      int col,
+      int row,
+      String value, {
+      CellStyle? cellStyle,
+      bool asText = false,
     }) {
-      for (var c = 0; c < values.length; c++) {
-        final cell = sheet.cell(
-          CellIndex.indexByColumnRow(columnIndex: c, rowIndex: rowIndex),
-        );
-        // Counts are written as numbers so they can be summed in the sheet
-        final number = int.tryParse(values[c]);
-        cell.value = number != null && values[c].isNotEmpty
-            ? IntCellValue(number)
-            : TextCellValue(values[c]);
-        if (style != null) cell.cellStyle = style;
-      }
+      final cell = sheet.cell(
+        CellIndex.indexByColumnRow(columnIndex: col, rowIndex: row),
+      );
+      final number = asText ? null : int.tryParse(value);
+      final decimal = asText ? null : double.tryParse(value);
+      cell.value = value.isEmpty
+          ? TextCellValue('')
+          : number != null
+          ? IntCellValue(number)
+          : decimal != null
+          ? DoubleCellValue(decimal)
+          : TextCellValue(value);
+      if (cellStyle != null) cell.cellStyle = cellStyle;
     }
 
-    // Sheet 1: summary
+    // A table: blue header row, bordered cells (numbers centred, [leftCols]
+    // left aligned), the last row bold on light blue when [boldLast]. Returns
+    // the row below the table.
+    int table(
+      Sheet sheet,
+      int startRow,
+      List<String> headers,
+      List<List<String>> data, {
+      Set<int> leftCols = const {0},
+      Set<int> textCols = const {},
+      bool boldLast = false,
+    }) {
+      for (var c = 0; c < headers.length; c++) {
+        put(
+          sheet,
+          c,
+          startRow,
+          headers[c],
+          asText: true,
+          cellStyle: style(
+            bold: true,
+            background: headerBlue,
+            align: leftCols.contains(c)
+                ? HorizontalAlign.Left
+                : HorizontalAlign.Center,
+          ),
+        );
+      }
+      for (var r = 0; r < data.length; r++) {
+        final isTotal = boldLast && r == data.length - 1;
+        for (var c = 0; c < data[r].length; c++) {
+          put(
+            sheet,
+            c,
+            startRow + 1 + r,
+            data[r][c],
+            asText: textCols.contains(c),
+            cellStyle: style(
+              bold: isTotal,
+              background: isTotal ? totalBlue : null,
+              align: leftCols.contains(c)
+                  ? HorizontalAlign.Left
+                  : HorizontalAlign.Center,
+            ),
+          );
+        }
+      }
+      return startRow + 1 + data.length;
+    }
+
+    // A bold section title above a table
+    void title(Sheet sheet, int row, String text) => put(
+      sheet,
+      0,
+      row,
+      text,
+      asText: true,
+      cellStyle: style(bold: true, size: 13, bordered: false),
+    );
+
+    // --- Sheet 1: summary ---
     excel.rename('Sheet1', 'Summary');
     final summary = excel['Summary'];
-    writeRow(summary, 0, ['Attendance Report'], style: boldStyle);
-    writeRow(summary, 1, ['Period', _period(report)]);
-    writeRow(summary, 2, ['Employees', report.employeeLabel]);
-    writeRow(summary, 3, ['Days counted', '${report.totalDays}']);
-    writeRow(summary, 5, _summaryHeaders(), style: headerStyle);
-    var rowIndex = 6;
-    for (final t in report.totals) {
-      writeRow(summary, rowIndex++, _summaryRow(t));
+    put(
+      summary,
+      0,
+      0,
+      'Attendance Report',
+      asText: true,
+      cellStyle: style(bold: true, size: 16, bordered: false),
+    );
+    final labelStyle = style(bold: true, bordered: false);
+    final plainStyle = style(bordered: false);
+    for (final (i, pair) in [
+      ('Period', _period(report)),
+      ('Employees', report.employeeLabel),
+      ('Days counted', '${report.totalDays}'),
+    ].indexed) {
+      put(summary, 0, 1 + i, pair.$1, asText: true, cellStyle: labelStyle);
+      put(summary, 1, 1 + i, pair.$2, asText: true, cellStyle: plainStyle);
     }
-    if (report.totals.length > 1) {
-      writeRow(summary, rowIndex, _totalRow(report), style: boldStyle);
-    }
-    summary.setColumnWidth(0, 24);
+    var row = 5;
 
-    // Leave month by month, when there is any in the period
+    // One employee: the same paid / unpaid summary as the PDF
+    if (report.isSingleEmployee) {
+      final pay = report.totals.first.pay;
+      title(summary, row++, 'Paid and unpaid days');
+      row = table(
+        summary,
+        row,
+        ['Paid days', 'Unpaid days', 'Total days'],
+        [
+          [
+            AttendancePaySummary.daysText(pay.paidDays),
+            AttendancePaySummary.daysText(pay.unpaidDays),
+            '${pay.totalDays}',
+          ],
+        ],
+        leftCols: const {},
+      );
+      row++;
+      row = table(
+        summary,
+        row,
+        ['Paid days', 'Days'],
+        [
+          ...pay.paidBreakdown.map((l) => [l.$1, l.$2]),
+          ['Total paid days', AttendancePaySummary.daysText(pay.paidDays)],
+        ],
+        boldLast: true,
+      );
+      row++;
+      row = table(
+        summary,
+        row,
+        ['Not paid / other', 'Days / hours'],
+        [
+          ...pay.notPaidBreakdown.map((l) => [l.$1, l.$2]),
+          [
+            'Total unpaid days',
+            AttendancePaySummary.daysText(pay.unpaidDays),
+          ],
+        ],
+        boldLast: true,
+      );
+      row += 2;
+    }
+
+    title(summary, row++, 'Summary per employee');
+    row = table(
+      summary,
+      row,
+      _summaryHeaders(),
+      [
+        for (final t in report.totals) _summaryRow(t),
+        if (report.totals.length > 1) _totalRow(report),
+      ],
+      leftCols: const {0},
+      // The employee id keeps its zeros (023, not 23)
+      textCols: const {1},
+      boldLast: report.totals.length > 1,
+    );
+    row++;
+    put(
+      summary,
+      0,
+      row,
+      'Paid Days = present + late + WFH + half days at 0.5 + paid leave (PL, '
+      'SL, CL, comp off) + holidays + weekly offs. Unpaid Days = UL + absent. '
+      'Extra Hrs = hours worked above the weekly limit (working days a week × '
+      'hours of an office day, 45h for 5 × 9h).',
+      asText: true,
+      cellStyle: style(italic: true, bordered: false, color: '#555555'),
+    );
+    summary.setColumnWidth(0, 34);
+    summary.setColumnWidth(1, 16);
+    for (var c = 2; c < _summaryHeaders().length; c++) {
+      summary.setColumnWidth(c, 13);
+    }
+
+    // --- Sheet 2: leave month by month, when there is any in the period ---
     final monthLeave = _monthLeave(report);
     if (monthLeave.isNotEmpty) {
       final leaveSheet = excel['Leave Month Wise'];
-      writeRow(
+      table(
         leaveSheet,
         0,
         _monthLeaveHeaders(withEmployee),
-        style: headerStyle,
+        [for (final t in monthLeave) _monthLeaveRow(t, withEmployee)],
+        leftCols: withEmployee ? const {0, 1} : const {0},
       );
-      for (var i = 0; i < monthLeave.length; i++) {
-        writeRow(leaveSheet, i + 1, _monthLeaveRow(monthLeave[i], withEmployee));
+      leaveSheet.setColumnWidth(0, 20);
+      if (withEmployee) leaveSheet.setColumnWidth(1, 26);
+      for (var c = withEmployee ? 2 : 1; c < 8; c++) {
+        leaveSheet.setColumnWidth(c, 11);
       }
-      leaveSheet.setColumnWidth(0, 18);
-      if (withEmployee) leaveSheet.setColumnWidth(1, 24);
     }
 
-    // Sheet 3: day by day
+    // --- Sheet 3: day by day ---
     final detail = excel['Attendance'];
-    writeRow(detail, 0, _detailHeaders(withEmployee), style: headerStyle);
-    for (var i = 0; i < report.rows.length; i++) {
-      writeRow(detail, i + 1, _detailRow(report.rows[i], withEmployee));
-    }
-    for (var c = 0; c < _detailHeaders(withEmployee).length; c++) {
-      detail.setColumnWidth(c, c == 0 && withEmployee ? 24 : 14);
+    final detailHeaders = _detailHeaders(withEmployee);
+    table(
+      detail,
+      0,
+      detailHeaders,
+      [for (final r in report.rows) _detailRow(r, withEmployee)],
+      // Everything here is text as shown (dates, times, remarks)
+      leftCols: {if (withEmployee) 0, detailHeaders.length - 1},
+      textCols: {for (var c = 0; c < detailHeaders.length; c++) c},
+    );
+    for (var c = 0; c < detailHeaders.length; c++) {
+      detail.setColumnWidth(
+        c,
+        c == 0 && withEmployee
+            ? 26
+            : c == detailHeaders.length - 1
+            ? 34
+            : 14,
+      );
     }
 
     final bytes = excel.save();

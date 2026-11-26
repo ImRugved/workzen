@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../models/attendance_pay_summary.dart';
 import '../models/monthly_attendance_summary.dart';
 import '../models/user_model.dart';
 import '../utils/logger.dart';
@@ -42,7 +43,11 @@ class EmployeeAttendanceTotals {
   final Duration extra;
   final Duration breaks;
 
+  /// Paid and unpaid days of the employee (see [AttendancePaySummary]).
+  final AttendancePaySummary pay;
+
   const EmployeeAttendanceTotals({
+    required this.pay,
     required this.employee,
     required this.counts,
     required this.leaveTypes,
@@ -88,6 +93,11 @@ class AttendanceReport {
   int get overallWorkingDays =>
       totals.fold(0, (sum, t) => sum + t.workingDays);
 
+  double get overallPaidDays =>
+      totals.fold(0.0, (sum, t) => sum + t.pay.paidDays);
+  double get overallUnpaidDays =>
+      totals.fold(0.0, (sum, t) => sum + t.pay.unpaidDays);
+
   Duration get overallWorked =>
       totals.fold(Duration.zero, (sum, t) => sum + t.worked);
   Duration get overallExtra =>
@@ -113,6 +123,10 @@ class AttendanceReportService {
     required List<UserModel> employees,
     required DateTimeRange range,
     required String employeeLabel,
+
+    /// Hours of one office day (end time minus start time), or null while the
+    /// admin has not set office hours.
+    Duration? dailyHours,
   }) async {
     final from = DateTime(range.start.year, range.start.month, range.start.day);
     final to = DateTime(range.end.year, range.end.month, range.end.day);
@@ -139,7 +153,7 @@ class AttendanceReportService {
       );
       for (var j = 0; j < batch.length; j++) {
         rows.addAll(results[j]);
-        totals.add(_totalsOf(batch[j], results[j]));
+        totals.add(_totalsOf(batch[j], results[j], dailyHours));
       }
     }
 
@@ -184,6 +198,7 @@ class AttendanceReportService {
   EmployeeAttendanceTotals _totalsOf(
     UserModel employee,
     List<AttendanceReportRow> rows,
+    Duration? dailyHours,
   ) {
     final counts = <String, int>{};
     final leaveTypes = <String, int>{};
@@ -202,14 +217,21 @@ class AttendanceReportService {
       breaks += row.day.shownBreak ?? Duration.zero;
     }
 
+    final pay = AttendancePaySummary.fromDays(
+      rows.map((r) => (r.date, r.day)),
+      dailyHours: dailyHours,
+    );
+
     return EmployeeAttendanceTotals(
       employee: employee,
       counts: counts,
       leaveTypes: leaveTypes,
       totalDays: rows.length,
       worked: worked,
-      extra: extra,
+      // With office hours: the hours above the weekly limit (45h for 5 × 9h)
+      extra: dailyHours == null ? extra : pay.extra,
       breaks: breaks,
+      pay: pay,
     );
   }
 }

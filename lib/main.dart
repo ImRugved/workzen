@@ -3,6 +3,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'constants/app_theme.dart';
+import 'constants/constant_colors.dart';
 import 'package:get/get.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:workzen/firebase_options.dart';
@@ -233,6 +234,18 @@ class MyApp extends StatelessWidget {
           GlobalCupertinoLocalizations.delegate,
           FlutterQuillLocalizations.delegate,
         ],
+        // Every screen, dialog and sheet stays clear of the phone's navigation
+        // bar / gesture area at the bottom (the top is left to each screen's
+        // app bar). A screen's own SafeArea inside finds that already done.
+        builder: (context, child) => ColoredBox(
+          color: ConstColors.backgroundColor,
+          child: SafeArea(
+            top: false,
+            left: false,
+            right: false,
+            child: child ?? const SizedBox.shrink(),
+          ),
+        ),
         initialRoute: '/splash_screen',
         getPages: Routes.pages,
       ),

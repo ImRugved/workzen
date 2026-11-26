@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/monthly_attendance_summary.dart';
 import '../models/user_model.dart';
+import '../models/attendance_pay_summary.dart';
 import '../services/attendance_summary_service.dart';
 import '../utils/leave_month_utils.dart';
 import '../utils/logger.dart';
@@ -63,6 +64,17 @@ class AttendanceHistoryProvider with ChangeNotifier {
   List<MonthLeaveTotals> get monthLeave =>
       monthlyLeaveTotals(_rows.map((r) => ('', r.date, r.day)));
 
+  /// The paid and unpaid days of the whole period (not the filtered rows).
+  ///
+  /// [dailyHours] is the length of one office day (end time minus start time,
+  /// 9h for 10:00 to 19:00). With it, extra hours are the hours worked above a
+  /// week's limit (working days a week × [dailyHours], 45h for 5 days).
+  AttendancePaySummary paySummary({Duration? dailyHours}) =>
+      AttendancePaySummary.fromDays(
+        _rows.map((r) => (r.date, r.day)),
+        dailyHours: dailyHours,
+      );
+
   // Search text matches the date, weekday, status label and the remark
   bool _matchesSearch(AttendanceHistoryRow row, Map<String, String> labels) {
     if (_search.isEmpty) return true;
@@ -111,6 +123,15 @@ class AttendanceHistoryProvider with ChangeNotifier {
       (a, b) =>
           _sortAscending ? a.date.compareTo(b.date) : b.date.compareTo(a.date),
     );
+    return rows;
+  }
+
+  /// The same rows as [visibleRows] (filter and search kept), but always from
+  /// the first day to the last, whatever order the table is shown in. Used by
+  /// the PDF so a report reads 1, 2, 3 ... to the end of the month.
+  List<AttendanceHistoryRow> exportRows(Map<String, String> statusLabels) {
+    final rows = visibleRows(statusLabels)
+      ..sort((a, b) => a.date.compareTo(b.date));
     return rows;
   }
 

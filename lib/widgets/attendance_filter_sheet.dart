@@ -127,7 +127,7 @@ class _AttendanceFilterSheetState extends State<AttendanceFilterSheet> {
     Navigator.of(context).pop(
       const AttendanceFilterSelection(
         employeeId: null,
-        period: AttendancePeriod.today,
+        period: AdminAttendanceFilterProvider.defaultPeriod,
         customRange: null,
       ),
     );
