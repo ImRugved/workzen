@@ -20,6 +20,13 @@ class RequestTypeStyle {
         ConstColors.calendarCompOff,
       );
     }
+    if (request.isAttendanceCorrection) {
+      return const RequestTypeStyle(
+        'AC',
+        'Attendance Correction',
+        ConstColors.primaryDeep,
+      );
+    }
     switch ((request.leaveType ?? '').toLowerCase()) {
       case AppConstants.leaveTypePL:
         return RequestTypeStyle('PL', 'Privilege Leave', ConstColors.infoBlue);

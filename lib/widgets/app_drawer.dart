@@ -38,7 +38,9 @@ class _AppDrawerState extends State<AppDrawer> {
     return Drawer(
       // A list, not a column: an admin's menu is longer than a small screen
       child: ListView(
-        padding: EdgeInsets.zero,
+        // The top is left to the header; the bottom keeps the last item (Logout)
+        // clear of the phone's navigation bar / gesture area
+        padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 8.h),
         children: [
           UserAccountsDrawerHeader(
             decoration: const BoxDecoration(color: ConstColors.primary),

@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:get_storage/get_storage.dart';
 import '../models/announcement_model.dart';
+import '../models/anniversary_model.dart';
 import '../models/birthday_model.dart';
+import '../services/anniversary_service.dart';
 import '../models/employee_of_month_model.dart';
 import '../models/notification_feed_item.dart';
 import '../utils/logger.dart';
@@ -36,6 +38,12 @@ class NotificationFeedProvider with ChangeNotifier {
   // The day the birthday listener was made for (it is a query for one day)
   String? _birthdayDay;
 
+  StreamSubscription<AnniversaryDay>? _anniversarySub;
+  List<AnniversaryModel> _anniversaries = [];
+  List<AnniversaryModel> _pastAnniversaries = [];
+  // The day that listener was made for (it is the document of one day)
+  String? _anniversaryDay;
+
   Set<String> _seen = {};
 
   static const int _keepSeen = 300;
@@ -56,12 +64,14 @@ class NotificationFeedProvider with ChangeNotifier {
     final uid = auth.user?.uid;
     if (uid != _uid) {
       _stopBirthdays();
+      _stopAnniversaries();
       _uid = uid;
       _seen = uid == null ? {} : _readSeen();
     }
 
     if (uid != null) {
       _startBirthdays();
+      _startAnniversaries();
     }
 
     // Runs while the provider tree is updating, so notify afterwards
@@ -106,6 +116,37 @@ class NotificationFeedProvider with ChangeNotifier {
     _birthdayDay = null;
   }
 
+  // Today's work anniversaries: one small document, created by the first
+  // phone that opens the app that day (see AnniversaryService)
+  void _startAnniversaries() {
+    final today = AnniversaryService.dayKey(DateTime.now());
+    if (_anniversarySub != null && _anniversaryDay != today) {
+      _stopAnniversaries();
+    }
+    if (_anniversarySub != null) return;
+
+    _anniversaryDay = today;
+    _anniversarySub = AnniversaryService().todaysStream().listen(
+      (day) {
+        _anniversaries = day.today;
+        _pastAnniversaries = day.past;
+        notifyListeners();
+      },
+      onError: (Object e) {
+        logDebug('Anniversaries listener stopped: $e');
+        _stopAnniversaries();
+      },
+    );
+  }
+
+  void _stopAnniversaries() {
+    _anniversarySub?.cancel();
+    _anniversarySub = null;
+    _anniversaries = [];
+    _pastAnniversaries = [];
+    _anniversaryDay = null;
+  }
+
   /// Every card for the Notifications screen: current ones first, then expired
   /// ones, each newest first. An announcement or employee of the month the
   /// admin switched off is not listed.
@@ -124,6 +165,36 @@ class NotificationFeedProvider with ChangeNotifier {
           isActive: true,
           time: now,
           birthdays: _birthdays,
+        ),
+      );
+    }
+
+    if (_anniversaries.isNotEmpty) {
+      list.add(
+        NotificationFeedItem(
+          id:
+              'anniversary_${AnniversaryService.dayKey(now)}_'
+              '${(_anniversaries.map((a) => a.userId).toList()..sort()).join(',')}',
+          type: NotificationFeedType.anniversary,
+          isActive: true,
+          time: now,
+          anniversaries: _anniversaries,
+        ),
+      );
+    }
+
+    // Everyone who completed a year earlier: always listed, never counted as new
+    if (_pastAnniversaries.isNotEmpty) {
+      list.add(
+        NotificationFeedItem(
+          id: 'anniversary_past',
+          type: NotificationFeedType.anniversary,
+          isActive: true,
+          silent: true,
+          // Below today's anniversaries
+          time: now.subtract(const Duration(days: 1)),
+          anniversaries: _pastAnniversaries,
+          isPastList: true,
         ),
       );
     }
@@ -221,6 +292,7 @@ class NotificationFeedProvider with ChangeNotifier {
 
   bool _isNew(NotificationFeedItem item) =>
       item.isActive &&
+      !item.silent &&
       !_seen.contains(item.id) &&
       // What the user made themselves is not news to them
       item.createdById != _uid;
@@ -251,6 +323,7 @@ class NotificationFeedProvider with ChangeNotifier {
   @override
   void dispose() {
     _birthdaySub?.cancel();
+    _anniversarySub?.cancel();
     super.dispose();
   }
 }

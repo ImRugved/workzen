@@ -43,7 +43,7 @@ class FloatingNavBar extends StatelessWidget {
         padding: EdgeInsets.fromLTRB(10.w, 0.h, 10.w, 5.h),
         child: Container(
           height: 58.h,
-          padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 6.h),
+          padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 3.h),
           decoration: BoxDecoration(
             color: ConstColors.cardBackground,
             borderRadius: BorderRadius.circular(40.r),

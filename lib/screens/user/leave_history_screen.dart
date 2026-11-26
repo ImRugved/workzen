@@ -72,7 +72,12 @@ class _LeaveHistoryScreenState extends State<LeaveHistoryScreen> {
       _filter.setStream(
         myData.requestsStream.map(
           (requests) => requests
-              .where((r) => r.isLeaveRequest || r.isCompOffRequest)
+              .where(
+                (r) =>
+                    r.isLeaveRequest ||
+                    r.isCompOffRequest ||
+                    r.isAttendanceCorrection,
+              )
               .toList(),
         ),
       );

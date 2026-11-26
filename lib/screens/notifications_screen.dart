@@ -7,6 +7,7 @@ import '../constants/const_textstyle.dart';
 import '../constants/constant_colors.dart';
 import '../models/notification_feed_item.dart';
 import '../providers/notification_feed_provider.dart';
+import '../widgets/anniversary_card.dart';
 import '../widgets/birthday_banner.dart';
 import '../widgets/company_info_sections.dart';
 import '../widgets/employee_of_month_widgets.dart';
@@ -38,6 +39,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   // The tabs, in the order they are shown
   static const List<NotificationFeedType> _tabs = [
     NotificationFeedType.birthday,
+    NotificationFeedType.anniversary,
     NotificationFeedType.announcement,
     NotificationFeedType.employeeOfMonth,
     NotificationFeedType.newsletter,
@@ -67,6 +69,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   static (IconData, String) _tabInfo(NotificationFeedType type) =>
       switch (type) {
         NotificationFeedType.birthday => (Icons.cake_outlined, 'Birthdays'),
+        NotificationFeedType.anniversary => (
+          Icons.workspace_premium_outlined,
+          'Anniversaries',
+        ),
         NotificationFeedType.announcement => (
           Icons.campaign_outlined,
           'Announcements',
@@ -171,6 +177,7 @@ class _TabPage extends StatelessWidget {
 
   String get _emptyText => switch (type) {
     NotificationFeedType.birthday => 'No birthdays today',
+    NotificationFeedType.anniversary => 'No work anniversaries today',
     NotificationFeedType.announcement => 'No announcements',
     NotificationFeedType.employeeOfMonth => 'No employee of the month yet',
     NotificationFeedType.newsletter => 'No company news yet',
@@ -254,6 +261,11 @@ class _FeedEntry extends StatelessWidget {
     final card = switch (item.type) {
       NotificationFeedType.birthday => BirthdayCard(
         birthdays: item.birthdays ?? const [],
+      ),
+      NotificationFeedType.anniversary when item.isPastList =>
+        PastAnniversariesCard(people: item.anniversaries ?? const []),
+      NotificationFeedType.anniversary => AnniversaryCard(
+        people: item.anniversaries ?? const [],
       ),
       NotificationFeedType.employeeOfMonth => EmployeeOfMonthCard(
         record: item.employeeOfMonth!,

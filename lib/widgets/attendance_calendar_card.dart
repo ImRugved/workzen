@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../constants/app_theme.dart';
@@ -110,13 +111,13 @@ class _AttendanceCalendarCardState extends State<AttendanceCalendarCard> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _buildPunchRow(provider.todayAttendance),
-            SizedBox(height: 12.h),
+            SizedBox(height: 10.h),
             NeuCard(
-              padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 5.h),
+              padding: EdgeInsets.symmetric(horizontal: 5.w, vertical: 5.h),
               child: Column(
                 children: [
                   _buildHeader(provider),
-                  SizedBox(height: 2.h),
+                  //SizedBox(height: 2.h),
                   SizedBox(
                     height: 2.h,
                     child: provider.isLoading
@@ -129,7 +130,7 @@ class _AttendanceCalendarCardState extends State<AttendanceCalendarCard> {
                   _buildWeekDayRow(),
                   SizedBox(height: 4.h),
                   _buildGrid(provider),
-                  SizedBox(height: 8.h),
+                  SizedBox(height: 3.h),
                   _buildLegend(),
                 ],
               ),
@@ -191,38 +192,43 @@ class _AttendanceCalendarCardState extends State<AttendanceCalendarCard> {
     required Color color,
     required IconData icon,
   }) {
-    return Container(
-      padding: EdgeInsets.symmetric(vertical: 10.h, horizontal: 8.w),
-      decoration: NeuStyle.raised(),
-      child: Row(
-        children: [
-          Container(
-            height: 36.h,
-            width: 3.w,
-            margin: EdgeInsets.only(right: 6.w),
-            color: color,
-          ),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Scales down rather than wrapping when the tile is narrow
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    value,
-                    style: getTextTheme().titleSmall?.copyWith(
-                      fontWeight: FontWeight.bold,
+    // Tapping a tile opens the attendance screen
+    return InkWell(
+      borderRadius: BorderRadius.circular(12.r),
+      onTap: () => Get.toNamed('/attendance_screen'),
+      child: Container(
+        padding: EdgeInsets.symmetric(vertical: 10.h, horizontal: 8.w),
+        decoration: NeuStyle.raised(),
+        child: Row(
+          children: [
+            Container(
+              height: 36.h,
+              width: 3.w,
+              margin: EdgeInsets.only(right: 6.w),
+              color: color,
+            ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Scales down rather than wrapping when the tile is narrow
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      value,
+                      style: getTextTheme().titleSmall?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
-                ),
-                Text(label, style: getTextTheme().bodySmall),
-              ],
+                  Text(label, style: getTextTheme().bodySmall),
+                ],
+              ),
             ),
-          ),
-          Icon(icon, color: color, size: 18.r),
-        ],
+            Icon(icon, color: color, size: 18.r),
+          ],
+        ),
       ),
     );
   }
@@ -299,8 +305,10 @@ class _AttendanceCalendarCardState extends State<AttendanceCalendarCard> {
     return GridView.builder(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
+      // Wider than tall, so the rows are shorter and the day circles smaller
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 7,
+        childAspectRatio: 1.15,
       ),
       itemCount: leadingBlanks + daysInMonth,
       itemBuilder: (context, index) {
@@ -312,7 +320,7 @@ class _AttendanceCalendarCardState extends State<AttendanceCalendarCard> {
         return GestureDetector(
           onTap: () => _onDayTap(provider, day),
           child: Container(
-            margin: EdgeInsets.symmetric(horizontal: 3.r, vertical: 3.r),
+            margin: EdgeInsets.all(4.r),
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               color: status == CalendarDayStatus.none
@@ -322,13 +330,13 @@ class _AttendanceCalendarCardState extends State<AttendanceCalendarCard> {
                   ? ConstColors.calendarUnpaidLeave
                   : _colorFor(status),
               border: isToday
-                  ? Border.all(color: ConstColors.primaryDeep, width: 2)
+                  ? Border.all(color: ConstColors.primaryDeep, width: 1.5)
                   : null,
             ),
             child: Center(
               child: Text(
                 '$day',
-                style: getTextTheme().bodyMedium?.copyWith(
+                style: getTextTheme().bodySmall?.copyWith(
                   color: _textColorFor(status),
                   fontWeight: isToday ? FontWeight.bold : FontWeight.w500,
                 ),

@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import '../../services/anniversary_service.dart';
 import 'package:get_storage/get_storage.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:provider/provider.dart';
@@ -54,6 +57,9 @@ class _AdminHomeState extends State<AdminHome> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _initializeData();
       _initializeNotifications();
+      // The first phone of the day lists today's work anniversaries and tells
+      // everyone; later ones do nothing
+      unawaited(AnniversaryService().ensureToday());
       // Quiet check for a new update; the banner shows only if there is one
       context.read<UpdateCheckProvider>().autoCheck();
       _requestLocationAndStore();
@@ -135,9 +141,7 @@ class _AdminHomeState extends State<AdminHome> {
   @override
   Widget build(BuildContext context) {
     return MultiProvider(
-      providers: [
-        ChangeNotifierProvider.value(value: _leavesStream),
-      ],
+      providers: [ChangeNotifierProvider.value(value: _leavesStream)],
       child: Builder(builder: _buildScaffold),
     );
   }
@@ -235,158 +239,164 @@ class _AdminHomeState extends State<AdminHome> {
                 return RefreshIndicator(
                   onRefresh: () async => _initializeData(),
                   child: SingleChildScrollView(
-                  // Always scrollable, so the pull works on a short page too
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  padding: AppSpacing.screen,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // A software update to install or finish (restart)
-                      const UpdateBanner(),
+                    // Always scrollable, so the pull works on a short page too
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: AppSpacing.screen,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // A software update to install or finish (restart)
+                        const UpdateBanner(),
 
-                      // Welcome card: white raised card, same as the user's
-                      NeuCard(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: 14.w,
-                          vertical: 12.h,
-                        ),
-                        child: Row(
-                          children: [
-                            CircleAvatar(
-                              backgroundColor: ConstColors.lightShade,
-                              radius: 22.r,
-                              child: Text(
-                                authProvider.userModel?.name.isNotEmpty == true
-                                    ? authProvider.userModel!.name[0]
-                                          .toUpperCase()
-                                    : "A",
-                                style: getTextTheme().displayMedium?.copyWith(
-                                  color: ConstColors.primaryDeep,
+                        // Welcome card: white raised card, same as the user's
+                        NeuCard(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 14.w,
+                            vertical: 8.h,
+                          ),
+                          child: Row(
+                            children: [
+                              CircleAvatar(
+                                backgroundColor: ConstColors.lightShade,
+                                radius: 22.r,
+                                child: Text(
+                                  authProvider.userModel?.name.isNotEmpty ==
+                                          true
+                                      ? authProvider.userModel!.name[0]
+                                            .toUpperCase()
+                                      : "A",
+                                  style: getTextTheme().displayMedium?.copyWith(
+                                    color: ConstColors.primaryDeep,
+                                  ),
                                 ),
                               ),
-                            ),
-                            SizedBox(width: 16.w),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Welcome Back!',
-                                    style: getTextTheme().bodyMedium?.copyWith(
-                                      color: ConstColors.textColorLight,
-                                    ),
-                                  ),
-                                  SizedBox(height: 4.h),
-                                  Text(
-                                    authProvider.userModel?.name ?? "Admin",
-                                    style: getTextTheme().titleLarge?.copyWith(
-                                      color: ConstColors.textColor,
-                                    ),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      // Who the admin / sub admin reports to
-                      const ReportingManagerBanner(),
-                      // Who is on leave today (nothing when nobody is)
-                      const OnLeaveTodayBanner(),
-                      SizedBox(height: 16.h),
-
-                      // The admin's own punch times and month attendance calendar
-                      const AttendanceCalendarCard(),
-                      SizedBox(height: 20.h),
-
-                      // Employee onboarding overview
-                      _buildSectionHeader('Onboarding Overview', Icons.people),
-                      SizedBox(height: 12.h),
-                      _buildEmployeeChartCard(employeeProvider),
-                      SizedBox(height: 24.h),
-
-                      // Leave Requests Statistics Section
-                      if (authProvider.can(Permissions.leaveRequests)) ...[
-                        _buildSectionHeader(
-                          'Leave Requests Overview',
-                          Icons.event_note,
-                        ),
-                        SizedBox(height: 12.h),
-                        _buildLeaveRequestsStatsCard(
-                          allRequests.length,
-                          pendingRequests,
-                          approvedRequests,
-                          rejectedRequests,
-                        ),
-                        SizedBox(height: 24.h),
-                      ],
-
-                      // Quick Actions: only what this admin / sub admin may use
-                      ..._buildQuickActions(authProvider),
-
-                      // Recent Requests
-                      if (authProvider.can(Permissions.leaveRequests)) ...[
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            _buildSectionHeader(
-                              'Recent Requests',
-                              Icons.history,
-                              showDivider: false,
-                            ),
-                            TextButton.icon(
-                              onPressed: () async {
-                                await Get.toNamed('/leave_requests_screen');
-                                if (mounted) _initializeData();
-                              },
-                              icon: Icon(Icons.arrow_forward, size: 18.r),
-                              label: Text(
-                                'View All',
-                                style: getTextTheme().labelMedium,
-                              ),
-                            ),
-                          ],
-                        ),
-                        SizedBox(height: 12.h),
-                        allRequests.isEmpty
-                            ? Center(
+                              SizedBox(width: 16.w),
+                              Expanded(
                                 child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Icon(
-                                      Icons.inbox,
-                                      size: 50.r,
-                                      color: ConstColors.borderColor,
-                                    ),
-                                    SizedBox(height: 16.h),
                                     Text(
-                                      'No leave requests yet',
-                                      style: getTextTheme().titleMedium
+                                      'Welcome Back!',
+                                      style: getTextTheme().bodyMedium
                                           ?.copyWith(
                                             color: ConstColors.textColorLight,
                                           ),
                                     ),
+                                    // SizedBox(height: 4.h),
+                                    Text(
+                                      authProvider.userModel?.name ?? "Admin",
+                                      style: getTextTheme().titleLarge
+                                          ?.copyWith(
+                                            color: ConstColors.textColor,
+                                          ),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   ],
                                 ),
-                              )
-                            : ListView.builder(
-                                shrinkWrap: true,
-                                physics: const NeverScrollableScrollPhysics(),
-                                itemCount: allRequests.length > 5
-                                    ? 5
-                                    : allRequests.length,
-                                itemBuilder: (context, index) {
-                                  return _buildRecentRequestTile(
-                                    allRequests[index],
-                                  );
-                                },
                               ),
+                            ],
+                          ),
+                        ),
+                        // Who the admin / sub admin reports to
+                        const ReportingManagerBanner(),
+                        // Who is on leave today (nothing when nobody is)
+                        const OnLeaveTodayBanner(),
+                        SizedBox(height: 10.h),
+
+                        // The admin's own punch times and month attendance calendar
+                        const AttendanceCalendarCard(),
+                        SizedBox(height: 20.h),
+
+                        // Employee onboarding overview
+                        _buildSectionHeader(
+                          'Onboarding Overview',
+                          Icons.people,
+                        ),
+                        SizedBox(height: 12.h),
+                        _buildEmployeeChartCard(employeeProvider),
+                        SizedBox(height: 24.h),
+
+                        // Leave Requests Statistics Section
+                        if (authProvider.can(Permissions.leaveRequests)) ...[
+                          _buildSectionHeader(
+                            'Leave Requests Overview',
+                            Icons.event_note,
+                          ),
+                          SizedBox(height: 12.h),
+                          _buildLeaveRequestsStatsCard(
+                            allRequests.length,
+                            pendingRequests,
+                            approvedRequests,
+                            rejectedRequests,
+                          ),
+                          SizedBox(height: 24.h),
+                        ],
+
+                        // Quick Actions: only what this admin / sub admin may use
+                        ..._buildQuickActions(authProvider),
+
+                        // Recent Requests
+                        if (authProvider.can(Permissions.leaveRequests)) ...[
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              _buildSectionHeader(
+                                'Recent Requests',
+                                Icons.history,
+                                showDivider: false,
+                              ),
+                              TextButton.icon(
+                                onPressed: () async {
+                                  await Get.toNamed('/leave_requests_screen');
+                                  if (mounted) _initializeData();
+                                },
+                                icon: Icon(Icons.arrow_forward, size: 18.r),
+                                label: Text(
+                                  'View All',
+                                  style: getTextTheme().labelMedium,
+                                ),
+                              ),
+                            ],
+                          ),
+                          SizedBox(height: 12.h),
+                          allRequests.isEmpty
+                              ? Center(
+                                  child: Column(
+                                    children: [
+                                      Icon(
+                                        Icons.inbox,
+                                        size: 50.r,
+                                        color: ConstColors.borderColor,
+                                      ),
+                                      SizedBox(height: 16.h),
+                                      Text(
+                                        'No leave requests yet',
+                                        style: getTextTheme().titleMedium
+                                            ?.copyWith(
+                                              color: ConstColors.textColorLight,
+                                            ),
+                                      ),
+                                    ],
+                                  ),
+                                )
+                              : ListView.builder(
+                                  shrinkWrap: true,
+                                  physics: const NeverScrollableScrollPhysics(),
+                                  itemCount: allRequests.length > 5
+                                      ? 5
+                                      : allRequests.length,
+                                  itemBuilder: (context, index) {
+                                    return _buildRecentRequestTile(
+                                      allRequests[index],
+                                    );
+                                  },
+                                ),
+                        ],
+                        SizedBox(height: 16.h),
+                        const HolidayCalendarCard(),
+                        SizedBox(height: 16.h),
                       ],
-                      SizedBox(height: 16.h),
-                      const HolidayCalendarCard(),
-                      SizedBox(height: 16.h),
-                    ],
-                  ),
+                    ),
                   ),
                 );
               },
@@ -398,42 +408,26 @@ class _AdminHomeState extends State<AdminHome> {
   List<Widget> _buildQuickActions(AuthProvider auth) {
     final actions = <Widget>[
       if (auth.can(Permissions.leaveRequests))
-        _buildActionCard(
-          'Manage Leaves',
-          Icons.approval,
-          () async {
-            await Get.toNamed('/leave_requests_screen');
-            if (mounted) _initializeData();
-          },
-        ),
+        _buildActionCard('Manage Leaves', Icons.approval, () async {
+          await Get.toNamed('/leave_requests_screen');
+          if (mounted) _initializeData();
+        }),
       if (auth.can(Permissions.manageEmployees) ||
           auth.can(Permissions.addEmployee))
-        _buildActionCard(
-          'Employees',
-          Icons.people,
-          () async {
-            await Get.toNamed('/employee_management_screen');
-            if (mounted) _initializeData();
-          },
-        ),
+        _buildActionCard('Employees', Icons.people, () async {
+          await Get.toNamed('/employee_management_screen');
+          if (mounted) _initializeData();
+        }),
       if (auth.can(Permissions.viewAttendance))
-        _buildActionCard(
-          'Attendance',
-          Icons.access_time,
-          () async {
-            await Get.toNamed('/admin_attendance_screen');
-            if (mounted) _initializeData();
-          },
-        ),
+        _buildActionCard('Attendance', Icons.access_time, () async {
+          await Get.toNamed('/admin_attendance_screen');
+          if (mounted) _initializeData();
+        }),
       if (auth.can(Permissions.onboarding))
-        _buildActionCard(
-          'Onboarding',
-          Icons.person_add,
-          () async {
-            await Get.toNamed('/employee_onboarding_screen');
-            if (mounted) _initializeData();
-          },
-        ),
+        _buildActionCard('Onboarding', Icons.person_add, () async {
+          await Get.toNamed('/employee_onboarding_screen');
+          if (mounted) _initializeData();
+        }),
     ];
 
     if (actions.isEmpty) return const [];

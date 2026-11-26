@@ -10,6 +10,7 @@ import 'package:workzen/utils/logger.dart';
 import '../app_constants.dart';
 import '../constants/firestore_constants.dart';
 import '../constants/permissions.dart';
+import '../models/attendance_model.dart';
 import '../models/leave_allocation_model.dart';
 import '../models/leave_balance_model.dart';
 import '../models/past_request_entry.dart';
@@ -321,6 +322,13 @@ class RequestProvider with ChangeNotifier {
   /// shows the count going down at once, an approval keeps it down, and a
   /// rejection gives it back.
   void setMyData(MyDataProvider my) {
+    // Logged out: the listener of everyone's requests ends with the session,
+    // before sign out makes it fail with "permission denied"
+    if (my.uid == null) {
+      _allRequestsStopTimer?.cancel();
+      _stopAllRequests();
+    }
+
     // A copy: cancelling removes from this list before the snapshot arrives
     _userRequests = List.of(my.requests);
 
@@ -494,6 +502,164 @@ class RequestProvider with ChangeNotifier {
     );
   }
 
+  /// Asks an admin to correct the attendance of [day]: the real [punchIn] and
+  /// [punchOut] times with a [reason]. Goes to the admins (and the sub admins
+  /// who approve requests) like any request; on approval the day's attendance is
+  /// written with these times. Returns null on success, or a message to show.
+  Future<String?> applyAttendanceCorrection(
+    UserModel user,
+    DateTime day,
+    TimeOfDay? punchIn,
+    TimeOfDay? punchOut,
+    String reason,
+  ) async {
+    final date = DateTime(day.year, day.month, day.day);
+    final now = DateTime.now();
+    DateTime? at(TimeOfDay? t) => t == null
+        ? null
+        : DateTime(date.year, date.month, date.day, t.hour, t.minute);
+    final inAt = at(punchIn);
+    final outAt = at(punchOut);
+
+    if (inAt == null && outAt == null) {
+      return 'Give the punch in time, the punch out time, or both';
+    }
+    if (date.isAfter(DateTime(now.year, now.month, now.day))) {
+      return 'Choose today or an earlier date';
+    }
+    if (inAt != null && inAt.isAfter(now)) {
+      return 'Punch in time has not happened yet';
+    }
+    if (outAt != null && outAt.isAfter(now)) {
+      return 'Punch out time has not happened yet';
+    }
+    if (inAt != null && outAt != null && !outAt.isAfter(inAt)) {
+      return 'Punch out must be after punch in';
+    }
+
+    // The time that was not given comes from the day's record, so the result
+    // has to make sense: a punch in before the punch out
+    try {
+      final record = await _firestore
+          .collection(FirestoreCollections.attendance)
+          .where(FirestoreFields.userId, isEqualTo: user.id)
+          .where('date', isGreaterThanOrEqualTo: date)
+          .where('date', isLessThan: date.add(const Duration(days: 1)))
+          .get();
+      final saved = record.docs.isEmpty
+          ? null
+          : AttendanceModel.fromJson(record.docs.first.data());
+      final finalIn = inAt ?? saved?.punchInTime;
+      final finalOut = outAt ?? saved?.punchOutTime;
+      if (finalIn == null) {
+        return 'There is no punch in on this day. Give the punch in time too.';
+      }
+      if (finalOut != null && !finalOut.isAfter(finalIn)) {
+        return 'Punch out must be after the punch in '
+            '(${DateFormat('hh:mm a').format(finalIn)})';
+      }
+    } catch (e) {
+      logDebug('Error checking the attendance of the day: $e');
+    }
+
+    try {
+      // One waiting request per day
+      final existing = await _firestore
+          .collection(FirestoreCollections.users)
+          .doc(user.id)
+          .collection(FirestoreSubCollections.requests)
+          .where('type', isEqualTo: AppConstants.requestTypeAttendanceCorrection)
+          .get();
+      final duplicate = existing.docs
+          .map((doc) => RequestModel.fromJson(doc.data()))
+          .any(
+            (r) =>
+                r.isPending &&
+                r.date != null &&
+                r.date!.year == date.year &&
+                r.date!.month == date.month &&
+                r.date!.day == date.day,
+          );
+      if (duplicate) {
+        return 'A correction for this date is already waiting for approval';
+      }
+    } catch (e) {
+      logDebug('Error checking existing correction requests: $e');
+    }
+
+    String hhmm(TimeOfDay t) =>
+        '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+
+    final success = await _applyRequest(
+      RequestModel.attendanceCorrection(
+        id: const Uuid().v4(),
+        userId: user.id,
+        userName: user.name,
+        date: date,
+        punchIn: punchIn == null ? null : hhmm(punchIn),
+        punchOut: punchOut == null ? null : hhmm(punchOut),
+        reason: reason,
+        appliedOn: now,
+      ),
+      AppConstants.attendanceCorrectionNotification,
+      '${user.name} has asked to correct attendance for ${_formatDate(date)} '
+      '(${[
+        if (punchIn != null) 'in ${hhmm(punchIn)}',
+        if (punchOut != null) 'out ${hhmm(punchOut)}',
+      ].join(', ')})',
+    );
+    return success ? null : 'Failed to submit the request. Please try again.';
+  }
+
+  // Writes the approved correction to attendance/{id}: the day gets the times
+  // asked for and is marked present (late or half day is worked out from the
+  // punch in time, as for a normal punch). An existing record keeps its breaks
+  // and location. Throws when the write fails, so the request stays pending.
+  Future<void> _applyAttendanceCorrection(RequestModel request) async {
+    final day = request.date;
+    final askedIn = request.correctionTime(request.correctionPunchIn);
+    final askedOut = request.correctionTime(request.correctionPunchOut);
+    if (day == null || (askedIn == null && askedOut == null)) {
+      throw StateError('Attendance correction has no valid times');
+    }
+    final date = DateTime(day.year, day.month, day.day);
+
+    final collection = _firestore.collection(FirestoreCollections.attendance);
+    final found = await collection
+        .where(FirestoreFields.userId, isEqualTo: request.userId)
+        .where('date', isGreaterThanOrEqualTo: date)
+        .where('date', isLessThan: date.add(const Duration(days: 1)))
+        .get();
+    final old = found.docs.isEmpty
+        ? null
+        : AttendanceModel.fromJson(found.docs.first.data());
+
+    // A time the employee did not give stays as the day's record has it
+    final punchIn = askedIn ?? old?.punchInTime;
+    final punchOut = askedOut ?? old?.punchOutTime;
+    if (punchIn == null) {
+      throw StateError('Attendance correction has no punch in for the day');
+    }
+    if (punchOut != null && !punchOut.isAfter(punchIn)) {
+      throw StateError('Attendance correction: punch out is before punch in');
+    }
+
+    final id = old?.id.isNotEmpty == true ? old!.id : const Uuid().v4();
+    final record = AttendanceModel(
+      id: id,
+      userId: request.userId,
+      userName: request.userName,
+      date: date,
+      punchInTime: punchIn,
+      punchOutTime: punchOut,
+      status: AppConstants.statusPresent,
+      location: old?.location,
+      breaks: old?.breaks ?? const [],
+      halfDayLeave: old?.halfDayLeave,
+    );
+    await collection.doc(id).set(record.toJson());
+  }
+
   // Ids of everyone who can decide a request: all admins, plus sub admins who
   // were given the "approve leave requests" permission.
   // Who decides a request made by [requesterId]: the admins, and the sub admins
@@ -559,7 +725,9 @@ class RequestProvider with ChangeNotifier {
             .toString();
         notificationData['toDate'] = request.toDate?.millisecondsSinceEpoch
             .toString();
-      } else if (request.isBreakRequest || request.isCompOffRequest) {
+      } else if (request.isBreakRequest ||
+          request.isCompOffRequest ||
+          request.isAttendanceCorrection) {
         notificationData['date'] = request.date?.millisecondsSinceEpoch
             .toString();
       }
@@ -630,6 +798,14 @@ class RequestProvider with ChangeNotifier {
         'Updating request status for request ID: ${request.id}, user: ${request.userName} (${request.userId})',
       );
       logDebug('New status: $status, Remark: $remark');
+
+      // An approved correction writes the day's attendance first: if that
+      // fails the request stays pending instead of saying approved with
+      // nothing changed
+      if (status == AppConstants.statusApproved &&
+          request.isAttendanceCorrection) {
+        await _applyAttendanceCorrection(request);
+      }
 
       // Update in user's requests subcollection
       await _firestore
@@ -704,15 +880,21 @@ class RequestProvider with ChangeNotifier {
       // Best effort: a sub admin without attendance access just skips it, and
       // the history screen rebuilds the month when the employee opens it.
       // A comp off marks the day off that was asked for.
+      // An approved correction rebuilds the day it fixed.
       final summaryFrom = request.isCompOffRequest
           ? request.compOffDate
+          : request.isAttendanceCorrection
+          ? (status == AppConstants.statusApproved ? request.date : null)
           : request.fromDate;
       final summaryTo = request.isCompOffRequest
           ? request.compOffDate
+          : request.isAttendanceCorrection
+          ? (status == AppConstants.statusApproved ? request.date : null)
           : request.toDate;
       if ((request.isLeaveRequest ||
               request.isWFHRequest ||
-              request.isCompOffRequest) &&
+              request.isCompOffRequest ||
+              request.isAttendanceCorrection) &&
           summaryFrom != null &&
           summaryTo != null) {
         unawaited(() async {

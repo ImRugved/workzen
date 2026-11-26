@@ -44,6 +44,12 @@ class EmployeeManagementProvider with ChangeNotifier {
   List<EmployeeModel> get leaveEmployees =>
       [..._employees.where((e) => e.isOnboarded), ..._onboardedAdmins]
         ..sort((a, b) => a.name.compareTo(b.name));
+
+  /// Everyone whose attendance an admin may add: employees, sub admins and the
+  /// onboarded admins, by name.
+  List<EmployeeModel> get attendanceEmployees =>
+      [..._employees, ..._onboardedAdmins]
+        ..sort((a, b) => a.name.compareTo(b.name));
   List<DepartmentModel> get departments => _departments;
   bool get isLoading => _isLoading;
   String get searchQuery => _searchQuery;

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../providers/value_provider.dart';
 import '../../../widgets/floating_nav_bar.dart';
+import '../../../widgets/lazy_indexed_stack.dart';
 import '../user_home.dart';
 import 'user_info_screen.dart';
 import '../../profile_screen.dart';
@@ -16,7 +17,6 @@ class UserDashboardScreen extends StatefulWidget {
 class _UserDashboardScreenState extends State<UserDashboardScreen> {
   // Selected tab (scoped state, no setState)
   final ValueProvider<int> _selectedIndex = ValueProvider<int>(0);
-  late PageController _pageController;
 
   final List<Widget> _screens = [
     const UserHome(),
@@ -24,29 +24,13 @@ class _UserDashboardScreenState extends State<UserDashboardScreen> {
     const ProfileScreen(),
   ];
 
-  // Titles reserved for potential future use
-
-  @override
-  void initState() {
-    super.initState();
-    _pageController = PageController();
-  }
-
   @override
   void dispose() {
-    _pageController.dispose();
     _selectedIndex.dispose();
     super.dispose();
   }
 
-  void _onItemTapped(int index) {
-    _selectedIndex.value = index;
-    _pageController.animateToPage(
-      index,
-      duration: const Duration(milliseconds: 300),
-      curve: Curves.easeInOut,
-    );
-  }
+  void _onItemTapped(int index) => _selectedIndex.value = index;
 
   Future<bool> _onWillPop(BuildContext context) async {
     return await showDialog(
@@ -81,11 +65,14 @@ class _UserDashboardScreenState extends State<UserDashboardScreen> {
         }
       },
       child: Scaffold(
-        body: PageView(
-          controller: _pageController,
-          physics: const NeverScrollableScrollPhysics(),
-          children: _screens,
-          onPageChanged: (index) => _selectedIndex.value = index,
+        // Tabs open instantly and stay alive once opened
+        body: ChangeNotifierProvider.value(
+          value: _selectedIndex,
+          child: Selector<ValueProvider<int>, int>(
+            selector: (_, tab) => tab.value,
+            builder: (context, selected, _) =>
+                LazyIndexedStack(index: selected, children: _screens),
+          ),
         ),
         bottomNavigationBar: ChangeNotifierProvider.value(
           value: _selectedIndex,

@@ -28,7 +28,7 @@ class ReportingManagerBanner extends StatelessWidget {
 
     final plural = names.length > 1;
     return Padding(
-      padding: EdgeInsets.only(top: 12.h),
+      padding: EdgeInsets.only(top: 8.h),
       child: NeuCard(
         padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 10.h),
         child: Row(

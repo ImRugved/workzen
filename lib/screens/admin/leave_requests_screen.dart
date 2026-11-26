@@ -74,7 +74,12 @@ class _LeaveRequestsScreenState extends State<LeaveRequestsScreen> {
       _filter.setStream(
         requestProvider.getAllRequestsStream().map(
           (requests) => requests
-              .where((r) => r.isLeaveRequest || r.isCompOffRequest)
+              .where(
+                (r) =>
+                    r.isLeaveRequest ||
+                    r.isCompOffRequest ||
+                    r.isAttendanceCorrection,
+              )
               .toList(),
         ),
       );

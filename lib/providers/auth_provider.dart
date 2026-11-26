@@ -16,6 +16,7 @@ import '../services/admin_code_service.dart';
 import '../services/badge_service.dart';
 import '../services/device_service.dart';
 import '../services/fcm_service.dart';
+import '../services/punch_out_reminder_service.dart';
 import 'user_provider.dart';
 
 class AuthProvider with ChangeNotifier, WidgetsBindingObserver {
@@ -417,6 +418,9 @@ class AuthProvider with ChangeNotifier, WidgetsBindingObserver {
       if (_user != null) {
         // logDebug('Logging out user: ${_user!.uid}');
 
+        // A logged-out phone gets no "punch out" reminder
+        await PunchOutReminderService.cancel();
+
         // Only clear from local storage to force fresh token on next login
         await _storage.remove('fcmtoken');
 
@@ -432,10 +436,18 @@ class AuthProvider with ChangeNotifier, WidgetsBindingObserver {
         //  logDebug('FCM token preserved in databases for user: ${_user!.uid}');
       }
 
-      await _auth.signOut();
+      // Tell the app first, so every live listener (requests, organization,
+      // company info ...) stops while the person is still signed in. Signing
+      // out first made them fail with "permission denied" in the gap.
       _user = null;
       _userModel = null;
       notifyListeners();
+      await WidgetsBinding.instance.endOfFrame.timeout(
+        const Duration(milliseconds: 500),
+        onTimeout: () {},
+      );
+
+      await _auth.signOut();
       logDebug('User logged out successfully');
     } catch (e) {
       logDebug("Logout error: $e");
@@ -619,6 +631,46 @@ class AuthProvider with ChangeNotifier, WidgetsBindingObserver {
 
     _isLoading = false;
     notifyListeners();
+  }
+
+  /// Changes the signed-in person's password. The current password is checked
+  /// first (Firebase asks for a recent sign-in before it changes a password).
+  Future<Map<String, dynamic>> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    final user = _auth.currentUser;
+    final email = user?.email;
+    if (user == null || email == null) {
+      return {'success': false, 'error': 'You are not signed in'};
+    }
+    if (currentPassword == newPassword) {
+      return {
+        'success': false,
+        'error': 'The new password must be different from the current one',
+      };
+    }
+    try {
+      await user.reauthenticateWithCredential(
+        EmailAuthProvider.credential(email: email, password: currentPassword),
+      );
+      await user.updatePassword(newPassword);
+      return {'success': true};
+    } on FirebaseAuthException catch (e) {
+      logDebug('changePassword error: ${e.code}');
+      final message = switch (e.code) {
+        'wrong-password' ||
+        'invalid-credential' => 'The current password is not correct',
+        'weak-password' => 'The new password is too weak',
+        'too-many-requests' => 'Too many attempts. Try again later',
+        'network-request-failed' => 'No internet connection',
+        _ => 'Could not change the password',
+      };
+      return {'success': false, 'error': message};
+    } catch (e) {
+      logDebug('changePassword error: $e');
+      return {'success': false, 'error': 'Could not change the password'};
+    }
   }
 
   Future<Map<String, dynamic>> resetPassword(String email) async {

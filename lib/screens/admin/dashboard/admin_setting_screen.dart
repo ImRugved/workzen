@@ -11,6 +11,7 @@ import '../../../providers/auth_provider.dart';
 import '../../../providers/organization_provider.dart';
 import '../../../providers/admin_settings_form_provider.dart';
 import '../../../constants/permissions.dart';
+import '../add_attendance_screen.dart';
 import 'package:intl/intl.dart';
 import '../../../models/attendance_model.dart';
 import '../../../models/office_hours_model.dart';
@@ -144,8 +145,31 @@ class _AdminSettingScreenState extends State<AdminSettingScreen> {
                       const MyLeaveBalanceSection(),
 
                       // 1. Today's Attendance
-                      if (auth.can(Permissions.viewAttendance))
+                      if (auth.can(Permissions.viewAttendance)) ...[
                         _buildAttendanceSection(empProvider, attProvider),
+
+                        // Someone forgot to punch: the admin adds the day
+                        _buildSectionHeader(
+                          'Add Missed Attendance',
+                          Icons.edit_calendar_outlined,
+                        ),
+                        SizedBox(height: 10.h),
+                        SizedBox(
+                          width: double.infinity,
+                          child: ConstantButton(
+                            text: 'Add Employee Attendance',
+                            icon: Icon(
+                              Icons.more_time,
+                              size: 20.r,
+                              color: ConstColors.textColor,
+                            ),
+                            onPressed: () =>
+                                Get.to(() => const AddAttendanceScreen()),
+                            backgroundColor: ConstColors.primary,
+                          ),
+                        ),
+                        SizedBox(height: 24.h),
+                      ],
 
                       // 2. Department & Roles
                       if (auth.can(Permissions.departments)) ...[

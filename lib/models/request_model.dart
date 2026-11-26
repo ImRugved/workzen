@@ -143,6 +143,39 @@ class RequestModel {
     );
   }
 
+  // Factory constructor for attendance correction requests. [date] is the day
+  // to fix; [punchIn] and [punchOut] are the real times ("HH:mm"), at least one
+  // of them.
+  factory RequestModel.attendanceCorrection({
+    required String id,
+    required String userId,
+    required String userName,
+    required DateTime date,
+    String? punchIn,
+    String? punchOut,
+    required String reason,
+    String status = AppConstants.statusPending,
+    String? adminRemark,
+    required DateTime appliedOn,
+  }) {
+    return RequestModel(
+      id: id,
+      userId: userId,
+      userName: userName,
+      type: AppConstants.requestTypeAttendanceCorrection,
+      date: date,
+      reason: reason,
+      status: status,
+      adminRemark: adminRemark,
+      appliedOn: appliedOn,
+      // Only the time(s) the employee gave; the other one stays as it is
+      additionalData: {
+        if (punchIn != null) 'punchIn': punchIn,
+        if (punchOut != null) 'punchOut': punchOut,
+      },
+    );
+  }
+
   factory RequestModel.fromJson(Map<String, dynamic> json) {
     return RequestModel(
       id: json['id'] ?? '',
@@ -188,6 +221,23 @@ class RequestModel {
   bool get isWFHRequest => type == AppConstants.requestTypeWFH;
   bool get isBreakRequest => type == AppConstants.requestTypeBreak;
   bool get isCompOffRequest => type == AppConstants.requestTypeCompOff;
+  bool get isAttendanceCorrection =>
+      type == AppConstants.requestTypeAttendanceCorrection;
+
+  /// The punch in / out times ("HH:mm") an attendance correction asks for.
+  String? get correctionPunchIn => additionalData?['punchIn']?.toString();
+  String? get correctionPunchOut => additionalData?['punchOut']?.toString();
+
+  /// [date] with the "HH:mm" [time] on it, or null when it is not a time.
+  DateTime? correctionTime(String? time) {
+    final day = date;
+    final parts = (time ?? '').split(':');
+    if (day == null || parts.length != 2) return null;
+    final hour = int.tryParse(parts[0]);
+    final minute = int.tryParse(parts[1]);
+    if (hour == null || minute == null) return null;
+    return DateTime(day.year, day.month, day.day, hour, minute);
+  }
 
   /// Days of credit a comp off request asks for (1 or 0.5).
   double get compOffDays => ((additionalData?['days'] ?? 1) as num).toDouble();
@@ -214,6 +264,7 @@ class RequestModel {
   bool matchesLeaveTypeFilter(String filter) {
     if (filter == 'All') return true;
     if (filter == 'CO') return isCompOffRequest || leaveType == 'co';
+    if (filter == 'AC') return isAttendanceCorrection;
     return leaveType?.toLowerCase() == filter.toLowerCase();
   }
 
@@ -245,7 +296,8 @@ class RequestModel {
 
   // Get display date based on request type
   String get displayDate {
-    if ((isBreakRequest || isCompOffRequest) && date != null) {
+    if ((isBreakRequest || isCompOffRequest || isAttendanceCorrection) &&
+        date != null) {
       return '${date!.day}/${date!.month}/${date!.year}';
     } else if ((isLeaveRequest || isWFHRequest) &&
         fromDate != null &&
@@ -298,6 +350,8 @@ class RequestModel {
         return 'Break';
       case AppConstants.requestTypeCompOff:
         return 'Comp Off';
+      case AppConstants.requestTypeAttendanceCorrection:
+        return 'Attendance Correction';
       default:
         return type.toUpperCase();
     }

@@ -112,8 +112,8 @@ class PushNotificationsService {
           ?.createNotificationChannel(
             const AndroidNotificationChannel(
               FCMService.notificationChannelId,
-              'WorkZen Notifications',
-              description: 'Notifications for WorkZen app',
+              'SeenIT Notifications',
+              description: 'Notifications for SeenIT app',
               importance: Importance.max,
             ),
           );
@@ -195,15 +195,15 @@ class PushNotificationsService {
   // Show local notification
   Future<void> _showLocalNotification(RemoteMessage message) async {
     try {
-      final String title = message.notification?.title ?? 'WorkZen';
+      final String title = message.notification?.title ?? 'SeenIT';
       final String body =
           message.notification?.body ?? 'You have a new notification';
 
       final AndroidNotificationDetails androidPlatformChannelSpecifics =
           AndroidNotificationDetails(
             FCMService.notificationChannelId,
-            'WorkZen Notifications',
-            channelDescription: 'Notifications for WorkZen app',
+            'SeenIT Notifications',
+            channelDescription: 'Notifications for SeenIT app',
             importance: Importance.max,
             priority: Priority.high,
             showWhen: true,
@@ -212,7 +212,7 @@ class PushNotificationsService {
               htmlFormatBigText: true,
               contentTitle: title,
               htmlFormatContentTitle: true,
-              summaryText: 'WorkZen',
+              summaryText: 'SeenIT',
               htmlFormatSummaryText: true,
             ),
           );

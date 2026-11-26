@@ -11,6 +11,11 @@ class AppConstants {
   // weekly off). On approval the credit is added to their comp off balance.
   static const String requestTypeCompOff = "comp_off";
 
+  // Attendance correction: an employee who forgot to punch (or punched late)
+  // sends the real punch in / out times with a reason. On approval the day's
+  // attendance is written with those times.
+  static const String requestTypeAttendanceCorrection = "attendance_correction";
+
   // Notification types
   static const String leaveRequestNotification = "LEAVE_REQUEST";
   static const String wfhRequestNotification = "WFH_REQUEST";
@@ -64,6 +69,7 @@ class AppConstants {
     'CL': 'CL (Casual Leave)',
     'UL': 'UL (Unpaid Leave)',
     'CO': 'CO (Compensatory Off)',
+    'AC': 'AC (Attendance Correction)',
   };
 
   /// Gender options on the profile.
@@ -106,4 +112,11 @@ class AppConstants {
 
   // Notification type for a comp off request
   static const String compOffRequestNotification = "COMP_OFF_REQUEST";
+
+  // Notification type for today's work anniversaries (sent to everyone)
+  static const String anniversaryNotification = "WORK_ANNIVERSARY";
+
+  // Notification type for an attendance correction request
+  static const String attendanceCorrectionNotification =
+      "ATTENDANCE_CORRECTION_REQUEST";
 }

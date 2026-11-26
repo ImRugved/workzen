@@ -7,7 +7,7 @@
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 
 	<key>CFBundleDisplayName</key>
-	<string>Workzen</string>
+	<string>SeenIT</string>
 
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
@@ -19,7 +19,7 @@
 	<string>6.0</string>
 
 	<key>CFBundleName</key>
-	<string>workzen</string>
+	<string>SeenIT</string>
 
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>

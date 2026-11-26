@@ -18,6 +18,7 @@ import '../constants/permissions.dart';
 import '../services/attendance_summary_service.dart';
 import '../services/device_service.dart';
 import '../services/fcm_service.dart';
+import '../services/punch_out_reminder_service.dart';
 
 class AttendanceProvider with ChangeNotifier {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
@@ -589,6 +590,9 @@ class AttendanceProvider with ChangeNotifier {
             .set(todayAttendance.toJson());
       }
 
+      // Remind the person to punch out when office time is over
+      unawaited(PunchOutReminderService.scheduleForToday());
+
       // Notify admins in the background: the punch is already saved, so the
       // employee does not wait for the pushes to go out
       unawaited(
@@ -683,6 +687,9 @@ class AttendanceProvider with ChangeNotifier {
           .collection(FirestoreCollections.attendance)
           .doc(attendance.id)
           .update(updatedAttendance.toJson());
+
+      // Punched out: no reminder needed any more
+      unawaited(PunchOutReminderService.cancel());
 
       // Notify admins in the background (the punch is already saved)
       unawaited(
@@ -824,26 +831,43 @@ class AttendanceProvider with ChangeNotifier {
   // Writes only the breaks field, keeps the screen's copy in step and rebuilds
   // the month summary (break time is taken off the hours worked)
   Future<void> _saveBreaks(AttendanceModel updated) async {
-    await _firestore
-        .collection(FirestoreCollections.attendance)
-        .doc(updated.id)
-        .update({'breaks': updated.breaks.map((b) => b.toJson()).toList()});
+    // The screen shows the new break at once; the write then waits for the
+    // server. If it fails the old state comes back and the error goes up.
+    final previous = _todayAttendance;
     _todayAttendance = updated;
     notifyListeners();
+    final timer = Stopwatch()..start();
+    try {
+      await _firestore
+          .collection(FirestoreCollections.attendance)
+          .doc(updated.id)
+          .update({'breaks': updated.breaks.map((b) => b.toJson()).toList()});
+    } catch (_) {
+      _todayAttendance = previous;
+      notifyListeners();
+      rethrow;
+    }
+    logDebug('Break saved in ${timer.elapsedMilliseconds} ms');
     _refreshMonthSummary(updated.userId);
   }
 
   // Ids of everyone who follows attendance: all admins, plus sub admins who
-  // were given the "view attendance" permission.
-  Future<List<String>> _attendanceViewerIds() async {
+  // were given the "view attendance" permission. With [allSubAdmins] (the person
+  // punching is an admin or a sub admin) every sub admin is included.
+  Future<List<String>> _attendanceViewerIds({bool allSubAdmins = false}) async {
     final ids = <String>{};
     final users = _firestore.collection(FirestoreCollections.users);
 
     // The two lookups do not depend on each other, so they run together
     final adminsFuture = users.where('isAdmin', isEqualTo: true).get();
-    final subAdminsFuture = users
-        .where(Permissions.field, arrayContains: Permissions.viewAttendance)
-        .get();
+    final subAdminsFuture = allSubAdmins
+        ? users.where('isSubAdmin', isEqualTo: true).get()
+        : users
+              .where(
+                Permissions.field,
+                arrayContains: Permissions.viewAttendance,
+              )
+              .get();
 
     var admins = await adminsFuture;
     // Older accounts may only have the admin role
@@ -867,7 +891,12 @@ class AttendanceProvider with ChangeNotifier {
     String body,
   ) async {
     try {
-      final recipients = (await _attendanceViewerIds())
+      // An admin's or sub admin's punch goes to the other admins and sub admins
+      // only; an employee's goes to the admins and the sub admins who view
+      // attendance. Never to an employee, and never to the person themselves.
+      final recipients = (await _attendanceViewerIds(
+            allSubAdmins: user.isAdmin || user.isSubAdmin,
+          ))
           .where((id) => id != user.id)
           .toList();
 

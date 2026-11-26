@@ -6,6 +6,7 @@ import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:provider/provider.dart';
+import '../../services/anniversary_service.dart';
 import '../../app_constants.dart';
 import '../../models/request_model.dart';
 import '../../widgets/leave_balance_card.dart';
@@ -54,6 +55,9 @@ class _UserHomeState extends State<UserHome> with TickerProviderStateMixin {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _initializeStream();
       _initializeNotifications();
+      // The first phone of the day lists today's work anniversaries and tells
+      // everyone; later ones do nothing
+      unawaited(AnniversaryService().ensureToday());
       // Quiet check for a new update; the banner shows only if there is one
       context.read<UpdateCheckProvider>().autoCheck();
       _requestProvider = context.read<RequestProvider>()
@@ -79,7 +83,12 @@ class _UserHomeState extends State<UserHome> with TickerProviderStateMixin {
     _home.setRequestsStream(
       myData.requestsStream.map(
         (requests) => requests
-            .where((r) => r.isLeaveRequest || r.isCompOffRequest)
+            .where(
+              (r) =>
+                  r.isLeaveRequest ||
+                  r.isCompOffRequest ||
+                  r.isAttendanceCorrection,
+            )
             .toList(),
       ),
     );
@@ -206,7 +215,7 @@ class _UserHomeState extends State<UserHome> with TickerProviderStateMixin {
                       NeuCard(
                         padding: EdgeInsets.symmetric(
                           horizontal: 14.w,
-                          vertical: 12.h,
+                          vertical: 5.h,
                         ),
                         child: Row(
                           children: [
@@ -235,7 +244,7 @@ class _UserHomeState extends State<UserHome> with TickerProviderStateMixin {
                                       color: ConstColors.textColorLight,
                                     ),
                                   ),
-                                  SizedBox(height: 4.h),
+
                                   Text(
                                     authProvider.userModel!.name,
                                     style: getTextTheme().titleLarge?.copyWith(
@@ -254,11 +263,11 @@ class _UserHomeState extends State<UserHome> with TickerProviderStateMixin {
                       const ReportingManagerBanner(),
                       // Who is on leave today (nothing when nobody is)
                       const OnLeaveTodayBanner(),
-                      SizedBox(height: 16.h),
+                      SizedBox(height: 10.h),
 
                       // Today's punch times and the month attendance calendar
                       const AttendanceCalendarCard(),
-                      SizedBox(height: 24.h),
+                      SizedBox(height: 15.h),
 
                       // Leave Balance Section
                       Consumer<RequestProvider>(
@@ -306,136 +315,175 @@ class _UserHomeState extends State<UserHome> with TickerProviderStateMixin {
                       // Recent Requests: only when there is a pending request,
                       // so an empty section does not take room on the home page
                       if (pendingCount > 0) ...[
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            'Recent Requests',
-                            style: getTextTheme().titleLarge?.copyWith(
-                              fontWeight: FontWeight.bold,
-                              color: ConstColors.textColor,
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              'Recent Requests',
+                              style: getTextTheme().titleLarge?.copyWith(
+                                fontWeight: FontWeight.bold,
+                                color: ConstColors.textColor,
+                              ),
                             ),
-                          ),
-                          TextButton(
-                            onPressed: () async {
-                              await Get.toNamed('/leave_history_screen');
-                              _initializeStream();
-                            },
-                            child: Text(
-                              'View All',
-                              style: getTextTheme().labelMedium,
+                            TextButton(
+                              onPressed: () async {
+                                await Get.toNamed('/leave_history_screen');
+                                _initializeStream();
+                              },
+                              child: Text(
+                                'View All',
+                                style: getTextTheme().labelMedium,
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
-                      SizedBox(height: 8.h),
+                          ],
+                        ),
+                        SizedBox(height: 8.h),
 
-                      // Requests list with StreamBuilder (Pending only)
-                      // Grows to fit the list or the empty message, up to 300
-                      // Full width, so the empty message is centred in it
-                      SizedBox(
-                        width: double.infinity,
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(maxHeight: 300.h),
-                          child:
-                              context
-                                      .watch<UserHomeProvider>()
-                                      .requestsStream ==
-                                  null
-                              ? const Center(
-                                  child: AppLoadingIndicator(size: 30),
-                                )
-                              : StreamBuilder<List<RequestModel>>(
-                                  stream: context
-                                      .watch<UserHomeProvider>()
-                                      .requestsStream,
-                                  builder: (context, snapshot) {
-                                    if (snapshot.connectionState ==
-                                        ConnectionState.waiting) {
-                                      return Center(
-                                        child: AppLoadingIndicator(size: 30),
-                                      );
-                                    }
-
-                                    if (snapshot.hasError) {
-                                      // Handle different types of errors with user-friendly messages
-                                      String errorMessage =
-                                          'Unable to load your requests at the moment.';
-
-                                      if (snapshot.error.toString().contains(
-                                            'permission-denied',
-                                          ) ||
-                                          snapshot.error.toString().contains(
-                                            'PERMISSION_DENIED',
-                                          )) {
-                                        errorMessage =
-                                            'Access denied. Please check your account permissions.';
-                                      } else if (snapshot.error
-                                              .toString()
-                                              .contains('network') ||
-                                          snapshot.error.toString().contains(
-                                            'connection',
-                                          )) {
-                                        errorMessage =
-                                            'Network error. Please check your internet connection.';
+                        // Requests list with StreamBuilder (Pending only)
+                        // Grows to fit the list or the empty message, up to 300
+                        // Full width, so the empty message is centred in it
+                        SizedBox(
+                          width: double.infinity,
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(maxHeight: 300.h),
+                            child:
+                                context
+                                        .watch<UserHomeProvider>()
+                                        .requestsStream ==
+                                    null
+                                ? const Center(
+                                    child: AppLoadingIndicator(size: 30),
+                                  )
+                                : StreamBuilder<List<RequestModel>>(
+                                    stream: context
+                                        .watch<UserHomeProvider>()
+                                        .requestsStream,
+                                    builder: (context, snapshot) {
+                                      if (snapshot.connectionState ==
+                                          ConnectionState.waiting) {
+                                        return Center(
+                                          child: AppLoadingIndicator(size: 30),
+                                        );
                                       }
 
-                                      return Center(
-                                        child: Column(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.center,
-                                          children: [
-                                            Icon(
-                                              Icons.error_outline,
-                                              size: 48.r,
-                                              color:
-                                                  ConstColors.inProgressOrange,
-                                            ),
-                                            SizedBox(height: 12.h),
-                                            Text(
-                                              errorMessage,
-                                              style: getTextTheme().bodyMedium
-                                                  ?.copyWith(
-                                                    color: ConstColors
-                                                        .textColorLight,
-                                                  ),
-                                              textAlign: TextAlign.center,
-                                            ),
-                                            SizedBox(height: 12.h),
-                                            ConstantButton(
-                                              text: 'Try Again',
-                                              onPressed: _initializeStream,
-                                              icon: Icon(
-                                                Icons.refresh,
-                                                size: 20.r,
-                                                color: ConstColors.textColor,
-                                              ),
-                                              isFullWidth: false,
-                                              height: 40.h,
-                                            ),
-                                          ],
-                                        ),
-                                      );
-                                    }
+                                      if (snapshot.hasError) {
+                                        // Handle different types of errors with user-friendly messages
+                                        String errorMessage =
+                                            'Unable to load your requests at the moment.';
 
-                                    if (!snapshot.hasData ||
-                                        snapshot.data!.isEmpty) {
-                                      return Padding(
-                                        padding: EdgeInsets.symmetric(
-                                          vertical: 12.h,
-                                        ),
-                                        child: Center(
+                                        if (snapshot.error.toString().contains(
+                                              'permission-denied',
+                                            ) ||
+                                            snapshot.error.toString().contains(
+                                              'PERMISSION_DENIED',
+                                            )) {
+                                          errorMessage =
+                                              'Access denied. Please check your account permissions.';
+                                        } else if (snapshot.error
+                                                .toString()
+                                                .contains('network') ||
+                                            snapshot.error.toString().contains(
+                                              'connection',
+                                            )) {
+                                          errorMessage =
+                                              'Network error. Please check your internet connection.';
+                                        }
+
+                                        return Center(
                                           child: Column(
-                                            // mainAxisSize: MainAxisSize.min,
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.center,
                                             mainAxisAlignment:
                                                 MainAxisAlignment.center,
                                             children: [
                                               Icon(
-                                                Icons.pending_actions,
+                                                Icons.error_outline,
+                                                size: 48.r,
+                                                color: ConstColors
+                                                    .inProgressOrange,
+                                              ),
+                                              SizedBox(height: 12.h),
+                                              Text(
+                                                errorMessage,
+                                                style: getTextTheme().bodyMedium
+                                                    ?.copyWith(
+                                                      color: ConstColors
+                                                          .textColorLight,
+                                                    ),
+                                                textAlign: TextAlign.center,
+                                              ),
+                                              SizedBox(height: 12.h),
+                                              ConstantButton(
+                                                text: 'Try Again',
+                                                onPressed: _initializeStream,
+                                                icon: Icon(
+                                                  Icons.refresh,
+                                                  size: 20.r,
+                                                  color: ConstColors.textColor,
+                                                ),
+                                                isFullWidth: false,
+                                                height: 40.h,
+                                              ),
+                                            ],
+                                          ),
+                                        );
+                                      }
+
+                                      if (!snapshot.hasData ||
+                                          snapshot.data!.isEmpty) {
+                                        return Padding(
+                                          padding: EdgeInsets.symmetric(
+                                            vertical: 12.h,
+                                          ),
+                                          child: Center(
+                                            child: Column(
+                                              // mainAxisSize: MainAxisSize.min,
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.center,
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment.center,
+                                              children: [
+                                                Icon(
+                                                  Icons.pending_actions,
+                                                  size: 64.r,
+                                                  color: ConstColors.darkGrey,
+                                                ),
+                                                SizedBox(height: 16.h),
+                                                Text(
+                                                  'No pending requests',
+                                                  style: getTextTheme()
+                                                      .titleMedium
+                                                      ?.copyWith(
+                                                        color: ConstColors
+                                                            .textColorLight,
+                                                      ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        );
+                                      }
+
+                                      // Filter only pending requests
+                                      final allRequests = snapshot.data!;
+                                      final requests = allRequests
+                                          .where(
+                                            (request) =>
+                                                request.status == 'pending',
+                                          )
+                                          .toList();
+
+                                      // If no pending requests
+                                      if (requests.isEmpty) {
+                                        return Padding(
+                                          padding: EdgeInsets.symmetric(
+                                            vertical: 12.h,
+                                          ),
+                                          child: Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Icon(
+                                                Icons.check_circle_outline,
                                                 size: 64.r,
-                                                color: ConstColors.darkGrey,
+                                                color: ConstColors.successGreen,
                                               ),
                                               SizedBox(height: 16.h),
                                               Text(
@@ -447,72 +495,36 @@ class _UserHomeState extends State<UserHome> with TickerProviderStateMixin {
                                                           .textColorLight,
                                                     ),
                                               ),
+                                              SizedBox(height: 8.h),
+                                              Text(
+                                                'All requests have been processed',
+                                                style: getTextTheme().bodySmall
+                                                    ?.copyWith(
+                                                      color: ConstColors
+                                                          .textColorLight,
+                                                    ),
+                                              ),
                                             ],
                                           ),
-                                        ),
+                                        );
+                                      }
+
+                                      return ListView.builder(
+                                        shrinkWrap: true,
+                                        itemCount: requests.length > 3
+                                            ? 3
+                                            : requests.length,
+                                        // Same card as leave history and the admin
+                                        itemBuilder: (context, index) =>
+                                            RequestCard(
+                                              request: requests[index],
+                                            ),
                                       );
-                                    }
-
-                                    // Filter only pending requests
-                                    final allRequests = snapshot.data!;
-                                    final requests = allRequests
-                                        .where(
-                                          (request) =>
-                                              request.status == 'pending',
-                                        )
-                                        .toList();
-
-                                    // If no pending requests
-                                    if (requests.isEmpty) {
-                                      return Padding(
-                                        padding: EdgeInsets.symmetric(
-                                          vertical: 12.h,
-                                        ),
-                                        child: Column(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(
-                                              Icons.check_circle_outline,
-                                              size: 64.r,
-                                              color: ConstColors.successGreen,
-                                            ),
-                                            SizedBox(height: 16.h),
-                                            Text(
-                                              'No pending requests',
-                                              style: getTextTheme().titleMedium
-                                                  ?.copyWith(
-                                                    color: ConstColors
-                                                        .textColorLight,
-                                                  ),
-                                            ),
-                                            SizedBox(height: 8.h),
-                                            Text(
-                                              'All requests have been processed',
-                                              style: getTextTheme().bodySmall
-                                                  ?.copyWith(
-                                                    color: ConstColors
-                                                        .textColorLight,
-                                                  ),
-                                            ),
-                                          ],
-                                        ),
-                                      );
-                                    }
-
-                                    return ListView.builder(
-                                      shrinkWrap: true,
-                                      itemCount: requests.length > 3
-                                          ? 3
-                                          : requests.length,
-                                      // Same card as leave history and the admin
-                                      itemBuilder: (context, index) =>
-                                          RequestCard(request: requests[index]),
-                                    );
-                                  },
-                                ),
+                                    },
+                                  ),
+                          ),
                         ),
-                      ),
-                      SizedBox(height: 16.h),
+                        SizedBox(height: 16.h),
                       ],
                       const HolidayCalendarCard(),
                       SizedBox(height: 16.h),

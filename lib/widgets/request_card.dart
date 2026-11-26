@@ -213,6 +213,42 @@ class RequestCard extends StatelessWidget {
   }
 
   Widget _buildDetails(RequestTypeStyle style) {
+    // A correction shows the day and the times asked for
+    if (request.isAttendanceCorrection) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _InfoRow(
+            icon: Icons.event,
+            label: 'Correction for',
+            value: _date.format(request.date ?? request.appliedOn),
+          ),
+          SizedBox(height: 6.h),
+          Wrap(
+            spacing: 6.w,
+            runSpacing: 4.h,
+            children: [
+              _pill(
+                Icons.login,
+                'In ${request.correctionPunchIn ?? '--'}',
+                style.color,
+              ),
+              _pill(
+                Icons.logout,
+                'Out ${request.correctionPunchOut ?? '--'}',
+                style.color,
+              ),
+              _pill(
+                Icons.calendar_today,
+                'Applied on ${DateFormat('dd MMM').format(request.appliedOn)}',
+                ConstColors.textColorLight,
+              ),
+            ],
+          ),
+        ],
+      );
+    }
+
     final isCompOff = request.isCompOffRequest;
     final from = request.fromDate;
     final to = request.toDate;

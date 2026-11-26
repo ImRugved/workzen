@@ -31,9 +31,26 @@
 //   ├─ newsletter/items/{id}           company news: visits, milestones, achievements, updates
 //   ├─ employee_of_month/items/{yyyy-MM}   the employee chosen for a month, one per month
 //   ├─ company_rules                   the company rules, as a list
-//   └─ birthdays/items/{uid}           month and day of each employee's birthday (no year),
-//                                      written by the employee when they save their date of birth
+//   ├─ birthdays/items/{uid}           month and day of each employee's birthday (no year),
+//   │                                  written by the employee when they save their date of birth
+//   └─ anniversaries/days/{yyyy-MM-dd} who completes a work anniversary that day (AnniversaryService);
+//                                      created once a day by the first phone that opens the app
 // notifications                       reserved, not used yet
+//
+// organization_details/anniversaries/days/{yyyy-MM-dd}          (AnniversaryService)
+// { "day": "2026-11-26",
+//   "people": [ { "userId": "uid", "name": "Rugved", "years": 1, "date": Timestamp } ],  // today
+//   "past":   [ { "userId": "uid", "name": "Sonal", "years": 2, "date": Timestamp } ],   // latest first, max 50
+//   "createdAt": Timestamp }
+//   people is empty when nobody has an anniversary (the document still exists, so the users are
+//   read only once a day). past lists everyone with a joining date who completed a year earlier,
+//   with the day of their latest anniversary. Any signed-in user may create it, never change it. When people is not
+//   empty, the phone that created it also sends everyone a push (type WORK_ANNIVERSARY).
+//
+// attendance/{id} can also be written by an admin, or a sub admin with view_attendance:
+// Admin settings > Add Missed Attendance (AddAttendanceProvider) saves a "present" record with
+// the punch in / out times entered, no location and no notification, then rebuilds the month
+// in users/{uid}/attendance_summary. An existing day is replaced only after a confirmation.
 //
 // Deleting an employee (Employee Management > Delete, EmployeeManagementProvider.deleteEmployee)
 // removes users/{uid} with every subcollection above, the attendance records whose userId is
@@ -86,7 +103,7 @@
 //   "id": "uuid", "userId": "uid", "userName": "Rugved",
 //   // A request an admin adds for leave already taken (Update Employee Leaves) is saved
 //   // approved at once with "adminRemark": "Added by HR" and additionalData.addedByHr: true
-//   "type": "leave" | "wfh" | "break" | "comp_off",
+//   "type": "leave" | "wfh" | "break" | "comp_off" | "attendance_correction",
 //   "reason": "...", "status": "pending" | "approved" | "rejected",
 //   "appliedOn": Timestamp,
 //   "fromDate": Timestamp, "toDate": Timestamp,  // leave and wfh
@@ -105,6 +122,10 @@
 //   //   off asked for in return) earn and use "days" at once, balance unchanged, and the
 //   //   calendar shows "Comp off" on compOffDate.
 // }
+// type attendance_correction: "date" is the day to fix, "reason" why it was missed and
+//   "additionalData": { "punchIn": "10:05", "punchOut": "19:00" } the real times. Approving it
+//   writes attendance/{id} for that day (present, these times, existing breaks and location kept),
+//   rebuilds the month summary and tells the employee; rejecting changes nothing else.
 // An employee creates it as "pending" and cannot change status; only an admin or a
 // sub admin with the leave_requests permission decides it (see firestore.rules).
 //
@@ -330,6 +351,9 @@ class FirestoreSubCollections {
   // organization_details/birthdays/...
   static const String birthdayItems = 'items';
 
+  // organization_details/anniversaries/...
+  static const String anniversaryDays = 'days';
+
   // organization_details/announcements/...
   static const String announcementItems = 'items';
 
@@ -378,6 +402,7 @@ class FirestoreDocs {
   static const String officeLocation = 'office_location';
   static const String holidays = 'holidays';
   static const String birthdays = 'birthdays';
+  static const String anniversaries = 'anniversaries';
   static const String announcements = 'announcements';
   static const String employeeOfMonth = 'employee_of_month';
   static const String companyRules = 'company_rules';

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:geolocator/geolocator.dart';
@@ -17,6 +18,7 @@ import '../../constants/constant_button.dart';
 import '../../constants/constant_colors.dart';
 import '../../constants/app_theme.dart';
 import '../../utils/logger.dart';
+import '../../widgets/attendance_correction_sheet.dart';
 
 class AttendanceScreen extends StatefulWidget {
   const AttendanceScreen({Key? key}) : super(key: key);
@@ -26,6 +28,31 @@ class AttendanceScreen extends StatefulWidget {
 }
 
 class _AttendanceScreenState extends State<AttendanceScreen> {
+  // Keeps the GPS warm while this screen is open: the newest reading is reused
+  // by a punch or break if it is only seconds old, so the button does not wait
+  // for the phone to find a satellite fix first.
+  StreamSubscription<Position>? _gpsWatch;
+  Position? _latestFix;
+
+  void _startGpsWatch() {
+    if (_gpsWatch != null) return;
+    _gpsWatch =
+        Geolocator.getPositionStream(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.best,
+          ),
+        ).listen(
+          (position) => _latestFix = position,
+          onError: (Object e) => logDebug('GPS watch error: $e'),
+        );
+  }
+
+  @override
+  void dispose() {
+    _gpsWatch?.cancel();
+    super.dispose();
+  }
+
   // The punch flow flag lives in AttendanceProvider (isPunching / punchAction)
   Future<void> _runPunch(String action, Future<void> Function() punch) async {
     final provider = context.read<AttendanceProvider>();
@@ -127,6 +154,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
         if (precise &&
             (permission == LocationPermission.whileInUse ||
                 permission == LocationPermission.always)) {
+          _startGpsWatch();
           final position = await _bestPosition(
             sampleFor: const Duration(seconds: 2),
           );
@@ -157,6 +185,17 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
   Future<Position> _bestPosition({
     Duration sampleFor = const Duration(seconds: 3),
   }) async {
+    // A reading from the warm GPS that is only seconds old is as good as a new one
+    final warm = _latestFix;
+    if (warm != null &&
+        !warm.isMocked &&
+        warm.accuracy <= 10 &&
+        DateTime.now().difference(warm.timestamp).abs() <
+            const Duration(seconds: 4)) {
+      logDebug('Using warm GPS fix, accuracy ${warm.accuracy}');
+      return warm;
+    }
+
     Position? position;
     final timer = Stopwatch()..start();
     await for (final reading
@@ -173,7 +212,10 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
       }
       if (timer.elapsed >= sampleFor || reading.accuracy <= 5) break;
     }
-    logDebug('Location stream finished, position: $position');
+    logDebug(
+      'Location stream finished in ${timer.elapsedMilliseconds} ms, '
+      'position: $position',
+    );
 
     return position ??
         await Geolocator.getCurrentPosition(
@@ -755,6 +797,10 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                   SizedBox(height: 16.h),
                   _buildBreakCard(attendanceProvider, todayAttendance!),
                 ],
+
+                // Forgot to punch, or punched late: ask an admin to fix it
+                SizedBox(height: 16.h),
+                const AttendanceCorrectionCard(),
               ],
             ),
           );

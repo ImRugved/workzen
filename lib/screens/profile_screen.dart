@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:intl/intl.dart';
+import '../utils/tenure.dart';
 import 'package:provider/provider.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -23,6 +24,7 @@ import '../constants/constant_date_time_picker.dart';
 import '../constants/constant_dropdown.dart';
 import '../app_constants.dart';
 import '../widgets/admin_code_dialog.dart';
+import '../widgets/change_password_dialog.dart';
 import '../widgets/reporting_manager_dialog.dart';
 import 'security_settings_screen.dart';
 
@@ -389,6 +391,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 user.jobRole ?? 'N/A',
               ),
               SizedBox(height: 12.h),
+              // The joining date, and how long the person has been here since
+              if (user.joiningDate != null) ...[
+                _buildInfoRow(
+                  Icons.event_available_outlined,
+                  'Joining Date',
+                  DateFormat('dd MMM yyyy').format(user.joiningDate!),
+                ),
+                SizedBox(height: 12.h),
+                _buildInfoRow(
+                  Icons.timelapse,
+                  'Experience Here',
+                  Tenure.since(user.joiningDate!),
+                ),
+                SizedBox(height: 12.h),
+              ],
               _buildInfoRow(
                 Icons.cake_outlined,
                 'Date of Birth',
@@ -533,6 +550,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                 );
               },
+            ),
+            const Divider(),
+
+            ListTile(
+              leading: const Icon(
+                Icons.lock_reset,
+                color: ConstColors.primaryDeep,
+              ),
+              title: Text('Change password', style: getTextTheme().bodyMedium),
+              trailing: Icon(Icons.arrow_forward_ios, size: 16.r),
+              onTap: () => ChangePasswordDialog.show(context),
             ),
             const Divider(),
 
