@@ -304,9 +304,11 @@ class _LeaveRequestsScreenState extends State<LeaveRequestsScreen> {
                       // Each pending card is swiped: right approves, left
                       // rejects
                       final auth = context.read<AuthProvider>();
-                      final canApproveReject = auth.can(
-                        Permissions.leaveRequests,
-                      );
+                      // A department head also decides the requests of the
+                      // people in their department
+                      final canApproveReject =
+                          auth.can(Permissions.leaveRequests) ||
+                          auth.isDepartmentHead;
                       final employees = context
                           .read<EmployeeManagementProvider>()
                           .allEmployees;
@@ -323,11 +325,29 @@ class _LeaveRequestsScreenState extends State<LeaveRequestsScreen> {
                       bool canDecide(RequestModel request) {
                         if (!canApproveReject) return false;
                         if (request.userId == auth.userModel?.id) return false;
-                        if (auth.isAdmin || employees.isEmpty) return true;
+                        if (auth.isAdmin) return true;
+
+                        final requester = employees
+                            .where((e) => e.id == request.userId)
+                            .firstOrNull;
                         final isPlainEmployee =
-                            employees.any((e) => e.id == request.userId) &&
+                            requester != null &&
                             !subAdminIds.contains(request.userId);
-                        return isPlainEmployee;
+
+                        // A sub admin with the permission decides plain
+                        // employees
+                        if (auth.can(Permissions.leaveRequests)) {
+                          return employees.isEmpty || isPlainEmployee;
+                        }
+
+                        // A department head decides plain employees of their
+                        // own department
+                        final myDepartment = auth.userModel?.department;
+                        return auth.isDepartmentHead &&
+                            isPlainEmployee &&
+                            myDepartment != null &&
+                            myDepartment.isNotEmpty &&
+                            requester.department == myDepartment;
                       }
 
                       // The month and employee filters stay on screen even

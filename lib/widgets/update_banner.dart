@@ -56,10 +56,52 @@ class UpdateBanner extends StatelessWidget {
     }
   }
 
+  // The store version the popup was already shown for in this run of the app,
+  // so closing it with "Later" does not bring it back on every screen
+  static String? _promptedStoreVersion;
+
+  // "Update available" popup for a new version in Google Play / the App Store.
+  // Shown once per store version while the app runs; the banner stays after it.
+  static void _promptStoreUpdate(
+    BuildContext context,
+    UpdateCheckProvider updates,
+  ) {
+    if (_promptedStoreVersion == updates.storeVersionLabel) return;
+    _promptedStoreVersion = updates.storeVersionLabel;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!context.mounted) return;
+      showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AppDialogCard(
+          icon: Icons.system_update_alt,
+          title: 'Update available',
+          message:
+              'A new version of SeenIT is on ${updates.storeName}. Update to '
+              'get the latest features and fixes.',
+          confirmLabel: 'Update',
+          onCancel: () => Navigator.of(dialogContext).pop(),
+          onConfirm: () async {
+            Navigator.of(dialogContext).pop();
+            final message = await updates.startStoreUpdate();
+            if (message != null) ConstantSnackbar.showError(title: message);
+          },
+        ),
+      );
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return Consumer<UpdateCheckProvider>(
       builder: (context, updates, _) {
+        // A new store version: the popup (once), and the banner below
+        if (updates.isStoreUpdateAvailable &&
+            !updates.isDownloading &&
+            !updates.isRestartRequired) {
+          _promptStoreUpdate(context, updates);
+        }
+
         final String title;
         final String subtitle;
         final IconData icon;
@@ -80,6 +122,22 @@ class UpdateBanner extends StatelessWidget {
             isFullWidth: false,
             height: 38.h,
             onPressed: () => restart(context, updates),
+            backgroundColor: ConstColors.primary,
+            textColor: ConstColors.textColor,
+          );
+        } else if (updates.isStoreUpdateAvailable) {
+          // A new version in the store: its own update screen / page
+          title = 'New version available';
+          subtitle = 'Update from ${updates.storeName} to get the latest app';
+          icon = Icons.system_update_alt;
+          action = ConstantButton(
+            text: 'Update',
+            isFullWidth: false,
+            height: 38.h,
+            onPressed: () async {
+              final message = await updates.startStoreUpdate();
+              if (message != null) ConstantSnackbar.showError(title: message);
+            },
             backgroundColor: ConstColors.primary,
             textColor: ConstColors.textColor,
           );

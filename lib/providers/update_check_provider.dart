@@ -1,10 +1,17 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:get_storage/get_storage.dart';
+import 'package:http/http.dart' as http;
+import 'package:in_app_update/in_app_update.dart';
+import 'package:intl/intl.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:restart_app/restart_app.dart';
 import 'package:shorebird_code_push/shorebird_code_push.dart';
+import '../services/notification_service.dart';
 import '../utils/logger.dart';
 
 /// Outcome of a check or install, for the screen to show a banner.
@@ -86,6 +93,11 @@ class UpdateCheckProvider with ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
+  // The patch that starts running after the next restart (one already
+  // downloaded), or null
+  int? _nextPatchNumber;
+  int? get nextPatchNumber => _nextPatchNumber;
+
   Future<void> loadAppInfo() async {
     try {
       final packageInfo = await PackageInfo.fromPlatform();
@@ -95,9 +107,156 @@ class UpdateCheckProvider with ChangeNotifier {
 
       _currentVersion = '${packageInfo.version} (${packageInfo.buildNumber})';
       _currentPatchNumber = currentPatch?.number;
+      await _readNextPatch();
       _notify();
     } catch (e) {
       logDebug('Error loading app info: $e');
+    }
+  }
+
+  // The downloaded patch waiting for a restart, shown next to the running one
+  Future<void> _readNextPatch() async {
+    try {
+      final next = isUpdaterAvailable ? await _updater.readNextPatch() : null;
+      // Only a patch different from the running one is "next"
+      _nextPatchNumber = next != null && next.number != _currentPatchNumber
+          ? next.number
+          : null;
+    } catch (e) {
+      logDebug('Could not read the next patch: $e');
+      _nextPatchNumber = null;
+    }
+  }
+
+  // --- A new version in the store (Google Play / App Store) ---
+
+  bool _isStoreUpdateAvailable = false;
+  String _storeVersion = '';
+  String? _storeUrl;
+  AppUpdateInfo? _playInfo;
+  DateTime? _storeCheckedAt;
+
+  /// True when the store has a newer version than the one installed.
+  bool get isStoreUpdateAvailable => _isStoreUpdateAvailable;
+
+  /// The store's newer version for the screen: "1.0.8" on the App Store, "build
+  /// 9" on Google Play (it only gives the build number).
+  String get storeVersionLabel => Platform.isIOS
+      ? _storeVersion
+      : (_storeVersion.isEmpty ? '' : 'build $_storeVersion');
+
+  /// "Google Play" or "App Store", for the banner text.
+  String get storeName => Platform.isIOS ? 'App Store' : 'Google Play';
+
+  /// Asks the store whether a newer version exists. On Android it asks Google
+  /// Play (only works for a build installed from Play, internal testing
+  /// included); on iOS it looks the app up in the App Store. Any failure just
+  /// means "no update shown".
+  Future<void> checkStoreUpdate() async {
+    try {
+      if (Platform.isAndroid) {
+        final info = await InAppUpdate.checkForUpdate();
+        _playInfo = info;
+        _isStoreUpdateAvailable =
+            info.updateAvailability == UpdateAvailability.updateAvailable;
+        _storeVersion = '${info.availableVersionCode ?? ''}';
+      } else if (Platform.isIOS) {
+        final package = await PackageInfo.fromPlatform();
+        // The App Store lists an app per country: ask the phone's country, or
+        // the app is "not found" when it is not sold in the default one
+        final country = Platform.localeName.contains('_')
+            ? Platform.localeName.split('_').last.toLowerCase()
+            : '';
+        final response = await http
+            .get(
+              Uri.parse(
+                'https://itunes.apple.com/lookup?bundleId=${package.packageName}'
+                '${country.length == 2 ? '&country=$country' : ''}',
+              ),
+            )
+            .timeout(const Duration(seconds: 10));
+        final results = (jsonDecode(response.body)['results'] as List?) ?? [];
+        if (results.isEmpty) {
+          _isStoreUpdateAvailable = false;
+        } else {
+          final store = results.first as Map<String, dynamic>;
+          _storeVersion = '${store['version']}';
+          _storeUrl = store['trackViewUrl']?.toString();
+          _isStoreUpdateAvailable = _isNewer(_storeVersion, package.version);
+        }
+      }
+    } catch (e) {
+      // Not installed from the store, no network, ...: nothing to offer
+      logDebug('Store update check: $e');
+      _isStoreUpdateAvailable = false;
+    }
+    _storeCheckedAt = DateTime.now();
+    _notify();
+    if (_isStoreUpdateAvailable) unawaited(_notifyStoreOnce());
+  }
+
+  // true when version [a] is higher than [b] ("1.0.6" > "1.0.5")
+  bool _isNewer(String a, String b) {
+    final x = a.split('.').map((p) => int.tryParse(p) ?? 0).toList();
+    final y = b.split('.').map((p) => int.tryParse(p) ?? 0).toList();
+    for (var i = 0; i < 3; i++) {
+      final left = i < x.length ? x[i] : 0;
+      final right = i < y.length ? y[i] : 0;
+      if (left != right) return left > right;
+    }
+    return false;
+  }
+
+  /// Starts the store update: Google's update screen on Android, the App Store
+  /// page on iOS. Returns a message to show when it did not start.
+  Future<String?> startStoreUpdate() async {
+    try {
+      if (Platform.isAndroid) {
+        final info = _playInfo;
+        if (info == null) return 'The update is not ready. Try again.';
+        if (info.immediateUpdateAllowed) {
+          // Google's full screen update; the app restarts itself when done
+          await InAppUpdate.performImmediateUpdate();
+        } else {
+          // Downloads in the background after the person agrees; it can only
+          // be completed (and the app restarted) once it has downloaded
+          final result = await InAppUpdate.startFlexibleUpdate();
+          if (result != AppUpdateResult.success) return null;
+          await InAppUpdate.installUpdateListener
+              .firstWhere((status) => status == InstallStatus.downloaded)
+              .timeout(const Duration(minutes: 10));
+          await InAppUpdate.completeFlexibleUpdate();
+        }
+        return null;
+      }
+      final url = _storeUrl;
+      if (url == null) return 'Open the App Store to update the app.';
+      final opened = await launchUrl(
+        Uri.parse(url),
+        mode: LaunchMode.externalApplication,
+      );
+      return opened ? null : 'Could not open the App Store.';
+    } catch (e) {
+      logDebug('Store update failed: $e');
+      return 'Could not start the update. Try again from the store.';
+    }
+  }
+
+  static const String _storeNotifiedKey = 'store_update_notified_version';
+
+  // The notification, once for each store version
+  Future<void> _notifyStoreOnce() async {
+    try {
+      final box = GetStorage();
+      if (box.read<String>(_storeNotifiedKey) == _storeVersion) return;
+      if (await PushNotificationsService.showUpdateAvailable(
+        body:
+            'A new version of SeenIT is on $storeName. Open the app and tap Update.',
+      )) {
+        await box.write(_storeNotifiedKey, _storeVersion);
+      }
+    } catch (e) {
+      logDebug('Could not remember the store update notification: $e');
     }
   }
 
@@ -107,6 +266,14 @@ class UpdateCheckProvider with ChangeNotifier {
   Future<void> autoCheck({
     Duration minGap = const Duration(minutes: 30),
   }) async {
+    // A new version in the store: checked on its own, also in builds that
+    // cannot take code patches
+    final storeChecked = _storeCheckedAt;
+    if (storeChecked == null ||
+        DateTime.now().difference(storeChecked) >= minGap) {
+      unawaited(checkStoreUpdate());
+    }
+
     if (!isUpdaterAvailable || _isChecking || _isDownloading) return;
     final last = _lastCheckedAt;
     if (last != null && DateTime.now().difference(last) < minGap) return;
@@ -136,10 +303,14 @@ class UpdateCheckProvider with ChangeNotifier {
           _isRestartRequired = false;
           _latestVersion = 'New version available';
           result = const UpdateResult(UpdateOutcome.updateAvailable);
+          // The banner is shown; the phone also gets a notification, once
+          // per update
+          unawaited(_notifyOnce());
         case UpdateStatus.restartRequired:
           // Already downloaded earlier (maybe by the automatic update at launch)
           _isUpdateAvailable = false;
           _isRestartRequired = true;
+          await _readNextPatch();
           result = const UpdateResult(UpdateOutcome.restartRequired);
         case UpdateStatus.upToDate:
           _isUpdateAvailable = false;
@@ -154,7 +325,7 @@ class UpdateCheckProvider with ChangeNotifier {
 
       final now = DateTime.now();
       _lastCheckedAt = now;
-      _lastChecked = '${now.hour}:${now.minute.toString().padLeft(2, '0')}';
+      _lastChecked = DateFormat('hh:mm a').format(now);
     } catch (e) {
       logDebug('Error checking for update: $e');
       result = UpdateResult(
@@ -166,6 +337,24 @@ class UpdateCheckProvider with ChangeNotifier {
       _notify();
     }
     return result;
+  }
+
+  static const String _notifiedKey = 'update_notified_for_patch';
+
+  // Sends the "update available" notification once for each update: the patch
+  // this phone runs when it was told is remembered, so a later patch (the phone
+  // then runs a newer one) tells again, and the 30 minute checks never repeat it
+  Future<void> _notifyOnce() async {
+    try {
+      final box = GetStorage();
+      final running = _currentPatchNumber ?? 0;
+      if (box.read<int>(_notifiedKey) == running) return;
+      if (await PushNotificationsService.showUpdateAvailable()) {
+        await box.write(_notifiedKey, running);
+      }
+    } catch (e) {
+      logDebug('Could not remember the update notification: $e');
+    }
   }
 
   /// Returns null when a download is already running.
@@ -198,6 +387,7 @@ class UpdateCheckProvider with ChangeNotifier {
       // Installed: the new code runs the next time the app starts
       _isUpdateAvailable = false;
       _isRestartRequired = true;
+      await _readNextPatch();
       result = const UpdateResult(UpdateOutcome.installed);
     } on Exception catch (e) {
       logDebug('Error downloading update: $e');

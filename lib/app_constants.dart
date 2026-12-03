@@ -113,6 +113,9 @@ class AppConstants {
   // Notification type for a comp off request
   static const String compOffRequestNotification = "COMP_OFF_REQUEST";
 
+  // Notification type for becoming (or stopping being) a department head
+  static const String departmentHeadNotification = "DEPARTMENT_HEAD";
+
   // Notification type for today's work anniversaries (sent to everyone)
   static const String anniversaryNotification = "WORK_ANNIVERSARY";
 

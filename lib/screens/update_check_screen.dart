@@ -49,6 +49,8 @@ class _UpdateCheckScreenState extends State<UpdateCheckScreen> {
   }
 
   Future<void> _checkForUpdates() async {
+    // A new version in Google Play / the App Store, then a code patch
+    await _updates.checkStoreUpdate();
     final result = await _updates.checkForUpdates();
     if (result == null || !mounted) return;
 
@@ -56,7 +58,12 @@ class _UpdateCheckScreenState extends State<UpdateCheckScreen> {
       case UpdateOutcome.updateAvailable:
         _showUpdateAvailableBanner();
       case UpdateOutcome.upToDate:
-        _showNoUpdateAvailableBanner();
+        // "Up to date" only when the store has nothing newer either
+        if (_updates.isStoreUpdateAvailable) {
+          _showStoreUpdateBanner();
+        } else {
+          _showNoUpdateAvailableBanner();
+        }
       case UpdateOutcome.restartRequired:
         // Downloaded before (for example automatically at launch)
         _showInstallationSuccessBanner();
@@ -83,6 +90,42 @@ class _UpdateCheckScreenState extends State<UpdateCheckScreen> {
     } else {
       _showErrorBanner(result.message ?? 'Update failed');
     }
+  }
+
+  Future<void> _startStoreUpdate() async {
+    final message = await _updates.startStoreUpdate();
+    if (message != null) _showErrorBanner(message);
+  }
+
+  void _showStoreUpdateBanner() {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentMaterialBanner()
+      ..showMaterialBanner(
+        MaterialBanner(
+          backgroundColor: ConstColors.primary.withValues(alpha: 0.35),
+          content: Text(
+            'A new version is on ${_updates.storeName}',
+            style: getTextTheme().bodyMedium?.copyWith(
+              color: ConstColors.textColor,
+            ),
+          ),
+          leading: const Icon(
+            Icons.system_update,
+            color: ConstColors.primaryDeep,
+          ),
+          actions: [
+            TextButton(
+              onPressed: () =>
+                  ScaffoldMessenger.of(context).hideCurrentMaterialBanner(),
+              child: const Text('LATER'),
+            ),
+            TextButton(
+              onPressed: _startStoreUpdate,
+              child: const Text('UPDATE'),
+            ),
+          ],
+        ),
+      );
   }
 
   void _showNoUpdateAvailableBanner() {
@@ -204,9 +247,15 @@ class _UpdateCheckScreenState extends State<UpdateCheckScreen> {
 
   Widget _buildScreen(BuildContext context, UpdateCheckProvider updates) {
     final theme = Theme.of(context);
-    final isUpdateAvailable = updates.isUpdateAvailable;
+    // A code patch to download
+    final isPatchAvailable = updates.isUpdateAvailable;
     // Downloaded and waiting for the app to be restarted
     final restartRequired = updates.isRestartRequired;
+    // A newer version in Google Play / the App Store (shown when no patch is
+    // waiting to be restarted, which comes first)
+    final isStoreUpdate = updates.isStoreUpdateAvailable && !restartRequired;
+    // Something to do: the card, icon and button follow it
+    final isUpdateAvailable = isPatchAvailable || isStoreUpdate;
 
     return Scaffold(
       appBar: AppBar(
@@ -276,8 +325,10 @@ class _UpdateCheckScreenState extends State<UpdateCheckScreen> {
                               ),
                               SizedBox(height: 4.h),
                               Text(
-                                isUpdateAvailable
-                                    ? 'A new version is ready to install'
+                                isStoreUpdate && !isPatchAvailable
+                                    ? 'A new version is ready on ${updates.storeName}'
+                                    : isUpdateAvailable
+                                    ? 'A new update is ready to install'
                                     : restartRequired
                                     ? 'Restart the app to start using it'
                                     : 'You have the latest version installed',
@@ -330,13 +381,27 @@ class _UpdateCheckScreenState extends State<UpdateCheckScreen> {
                 child: Column(
                   children: [
                     _buildInfoRow('Current version', updates.currentVersion),
-                    if (updates.currentPatchNumber != null)
+                    // The patch running now; a downloaded one waits for restart
+                    _buildInfoRow(
+                      'Current patch',
+                      updates.currentPatchNumber == null
+                          ? 'None (original release)'
+                          : updates.currentPatchNumber.toString(),
+                    ),
+                    if (updates.nextPatchNumber != null)
                       _buildInfoRow(
-                        'Current patch',
-                        updates.currentPatchNumber.toString(),
+                        'After restart',
+                        'Patch ${updates.nextPatchNumber}',
                       ),
-                    if (isUpdateAvailable)
-                      _buildInfoRow('Latest version', updates.latestVersion),
+                    if (isPatchAvailable)
+                      _buildInfoRow('New patch', 'Ready to download'),
+                    if (isStoreUpdate)
+                      _buildInfoRow(
+                        '${updates.storeName} version',
+                        updates.storeVersionLabel.isEmpty
+                            ? 'Newer version'
+                            : updates.storeVersionLabel,
+                      ),
                     _buildInfoRow('Update channel', updates.updateChannel),
                     _buildInfoRow('Last checked', updates.lastChecked),
                   ],
@@ -352,16 +417,20 @@ class _UpdateCheckScreenState extends State<UpdateCheckScreen> {
               child: ConstantButton(
                 text: restartRequired
                     ? 'RESTART APP'
-                    : isUpdateAvailable
+                    : isPatchAvailable
                     ? 'INSTALL UPDATE'
+                    : isStoreUpdate
+                    ? 'UPDATE FROM ${updates.storeName.toUpperCase()}'
                     : 'CHECK FOR UPDATES',
                 isLoading: updates.isChecking,
                 onPressed: updates.isChecking || updates.isDownloading
                     ? null
                     : restartRequired
                     ? _restart
-                    : isUpdateAvailable
+                    : isPatchAvailable
                     ? _downloadAndInstallUpdate
+                    : isStoreUpdate
+                    ? _startStoreUpdate
                     : _checkForUpdates,
                 backgroundColor: ConstColors.primary,
                 textColor: ConstColors.textColor,

@@ -190,6 +190,16 @@ class _AppDrawerState extends State<AppDrawer> {
               () => Get.toNamed('/attendance_history_screen'),
             ),
           ],
+          // The head of a department approves or rejects the leave and other
+          // requests of the people in it
+          if (authProvider.isDepartmentHead &&
+              !authProvider.can(Permissions.leaveRequests))
+            _buildDrawerItem(
+              context,
+              'Team Requests',
+              Icons.groups_2_outlined,
+              () => Get.toNamed('/leave_requests_screen'),
+            ),
           const Divider(),
           _buildDrawerItem(
             context,

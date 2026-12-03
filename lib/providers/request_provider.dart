@@ -3,6 +3,7 @@ import 'dart:developer';
 import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
@@ -175,35 +176,81 @@ class RequestProvider with ChangeNotifier {
   // a screen that swaps its stream (or one opened right after another) reuses it
   static const Duration _allRequestsGrace = Duration(seconds: 45);
 
-  void _startAllRequests() {
+  bool _allRequestsStarting = false;
+
+  // Who sees which requests: an admin and a sub admin who approves requests see
+  // everyone's; a department head only the requests of their own department
+  // (the query asks for that department, which the rules check)
+  Future<Query<Map<String, dynamic>>?> _requestsQueryForMe() async {
+    final all = _firestore.collectionGroup(FirestoreSubCollections.requests);
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return null;
+
+    final me =
+        (await _firestore.collection(FirestoreCollections.users).doc(uid).get())
+            .data();
+    if (me == null) return null;
+
+    final granted = me[Permissions.field];
+    final seesAll =
+        me['isAdmin'] == true ||
+        (me['isSubAdmin'] == true &&
+            granted is List &&
+            granted.contains(Permissions.leaveRequests));
+    if (seesAll) return all.orderBy('appliedOn', descending: true);
+
+    final department = (me[FirestoreFields.department] ?? '').toString();
+    if (me[FirestoreFields.isDepartmentHead] == true &&
+        department.isNotEmpty) {
+      return all
+          .where(FirestoreFields.department, isEqualTo: department)
+          .orderBy('appliedOn', descending: true);
+    }
+    return null;
+  }
+
+  Future<void> _startAllRequests() async {
     _allRequestsStopTimer?.cancel();
     _allRequestsStopTimer = null;
+    if (_allRequestsSub != null || _allRequestsStarting) return;
 
-    _allRequestsSub ??= _firestore
-        .collectionGroup(FirestoreSubCollections.requests)
-        .orderBy('appliedOn', descending: true)
-        .snapshots()
-        .listen(
-          (snapshot) {
-            try {
-              _allRequestsCache = snapshot.docs
-                  .map((doc) => RequestModel.fromJson(doc.data()))
-                  .toList();
-              _allRequestsLoaded = true;
-              _allRequestsChanges.add(_allRequestsCache);
-            } catch (e) {
-              logDebug('Error parsing request documents: $e');
-            }
-          },
-          onError: (Object error) {
-            logDebug('Error in all requests listener: $error');
-            // Dropped, so the next screen to listen starts it again
-            _allRequestsSub?.cancel();
-            _allRequestsSub = null;
-            _allRequestsLoaded = false;
-            _allRequestsChanges.addError(error);
-          },
-        );
+    _allRequestsStarting = true;
+    try {
+      final query = await _requestsQueryForMe();
+      if (query == null) {
+        // Nobody to show requests to
+        _allRequestsCache = [];
+        _allRequestsLoaded = true;
+        _allRequestsChanges.add(_allRequestsCache);
+        return;
+      }
+
+      _allRequestsSub = query.snapshots().listen(
+        (snapshot) {
+          try {
+            _allRequestsCache = snapshot.docs
+                .map((doc) => RequestModel.fromJson(doc.data()))
+                .toList();
+            _allRequestsLoaded = true;
+            _allRequestsChanges.add(_allRequestsCache);
+          } catch (e) {
+            logDebug('Error parsing request documents: $e');
+          }
+        },
+        onError: (Object error) {
+          logDebug('Error in all requests listener: $error');
+          // Dropped, so the next screen to listen starts it again
+          _allRequestsSub?.cancel();
+          _allRequestsSub = null;
+          _allRequestsLoaded = false;
+          _allRequestsChanges.addError(error);
+        },
+      );
+    } catch (e) {
+      logDebug('Could not start the requests listener: $e');
+    } finally {
+      _allRequestsStarting = false;
+    }
   }
 
   void _stopAllRequests() {
@@ -693,8 +740,70 @@ class RequestProvider with ChangeNotifier {
       }
     }
 
+    // The head of the employee's department decides it too (never for an admin
+    // or a sub admin: only admins decide those)
+    final headId = requester?[FirestoreFields.departmentHeadId]?.toString();
+    final requesterIsAdmin = requester?['isAdmin'] == true;
+    if (headId != null &&
+        headId.isNotEmpty &&
+        !requesterIsSubAdmin &&
+        !requesterIsAdmin) {
+      ids.add(headId);
+    }
+
     ids.remove(requesterId);
     return ids.toList();
+  }
+
+  // After a request is approved or rejected: "Privilege Leave request of A on
+  // 12/12/2026 was approved by Admin Name" goes to everyone else who could have
+  // decided it (the department head, admins, sub admins who approve leave). Not
+  // to the person who decided, and not to the employee (who has their own
+  // message).
+  Future<void> _notifyDecision(RequestModel request, String status) async {
+    try {
+      final deciderId = FirebaseAuth.instance.currentUser?.uid;
+      final decider = deciderId == null
+          ? null
+          : (await _firestore
+                    .collection(FirestoreCollections.users)
+                    .doc(deciderId)
+                    .get())
+                .data();
+      final deciderName = (decider?['name'] ?? 'someone').toString();
+
+      final recipients = (await _requestApproverIds(request.userId))
+          .where((id) => id != deciderId)
+          .toList();
+      if (recipients.isEmpty) return;
+
+      final verdict = status == AppConstants.statusApproved
+          ? 'approved'
+          : 'rejected';
+      final when = (request.isLeaveRequest || request.isWFHRequest) &&
+              request.fromDate != null &&
+              request.toDate != null
+          ? _datePhrase(request.fromDate!, request.toDate!)
+          : 'for ${request.displayDate}';
+
+      await _fcmService.sendNotificationToUsers(
+        userIds: recipients,
+        title: '${request.fullTypeName} request $verdict',
+        body:
+            '${request.fullTypeName} request of ${request.userName} $when was '
+            '$verdict by $deciderName',
+        data: {
+          'requestId': request.id,
+          'status': status,
+          'requestType': request.type,
+          'decidedBy': deciderName,
+          'timestamp': DateTime.now().millisecondsSinceEpoch.toString(),
+          'type': AppConstants.requestStatusUpdateNotification,
+        },
+      );
+    } catch (e) {
+      logDebug('Error telling the approvers about the decision: $e');
+    }
   }
 
   // Tells the admins and sub admins allowed to approve requests about a new
@@ -757,13 +866,25 @@ class RequestProvider with ChangeNotifier {
         'Applying ${request.type} request for user ${request.userName} (${request.userId})',
       );
 
+      // The request carries the employee's department, so the head of that
+      // department can find it (and the rules check it is the real one)
+      final owner = await _firestore
+          .collection(FirestoreCollections.users)
+          .doc(request.userId)
+          .get();
+      final department = (owner.data()?[FirestoreFields.department] ?? '')
+          .toString();
+
       // Save to user's requests subcollection
       await _firestore
           .collection(FirestoreCollections.users)
           .doc(request.userId)
           .collection(FirestoreSubCollections.requests)
           .doc(request.id)
-          .set(request.toJson());
+          .set({
+            ...request.toJson(),
+            if (department.isNotEmpty) FirestoreFields.department: department,
+          });
 
       logDebug(
         '${request.type} request saved to Firestore with ID: ${request.id}',
@@ -875,6 +996,10 @@ class RequestProvider with ChangeNotifier {
       } catch (e) {
         logDebug('Error sending notification: $e');
       }
+
+      // The others who can decide it (the department head, the admins and the
+      // sub admins) are told who decided and how, so nobody acts on it twice
+      unawaited(_notifyDecision(request, status));
 
       // A decided leave / WFH request changes the employee's monthly summary.
       // Best effort: a sub admin without attendance access just skips it, and

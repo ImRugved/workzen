@@ -32,6 +32,44 @@ class EmployeeDetailsProvider with ChangeNotifier {
 
   Set<String> _permissions = {};
 
+  // Whether the person is head of their department (edited with the rest and
+  // saved with "Save Changes")
+  bool _isDepartmentHead = false;
+  bool get isDepartmentHead => _isDepartmentHead;
+
+  // The department head switch is saving
+  bool _isSavingHead = false;
+  bool get isSavingHead => _isSavingHead;
+
+  void setSavingHead(bool value) {
+    _isSavingHead = value;
+    notifyListeners();
+  }
+
+  /// Reads the person again after the department head changed, keeping the
+  /// other values being edited as they are.
+  Future<void> reloadHeadState(String employeeId) async {
+    try {
+      final doc = await _firestore
+          .collection(FirestoreCollections.users)
+          .doc(employeeId)
+          .get();
+      final data = doc.data();
+      if (data != null) {
+        _user = UserModel.fromJson(data);
+        _isDepartmentHead = _user!.isDepartmentHead;
+      }
+    } catch (e) {
+      logDebug('Error reloading the department head: $e');
+    }
+    notifyListeners();
+  }
+
+  void setDepartmentHead(bool value) {
+    _isDepartmentHead = value;
+    notifyListeners();
+  }
+
   UserModel? get user => _user;
   SecuritySettingsModel? get security => _security;
   DeviceInfoModel? get device => _security?.deviceInfo;
@@ -80,6 +118,7 @@ class EmployeeDetailsProvider with ChangeNotifier {
     _joiningDate = _user?.joiningDate;
     _department = _user?.department ?? '';
     _role = _user?.jobRole ?? '';
+    _isDepartmentHead = _user?.isDepartmentHead ?? false;
     _employmentRole = AppConstants.assignableRoles.contains(_user?.role)
         ? _user!.role!
         : AppConstants.employeeRole;

@@ -733,6 +733,12 @@ class AttendanceProvider with ChangeNotifier {
         return {'success': false, 'error': rangeError};
       }
 
+      // Only from the registered phone, like a punch
+      final deviceError = await _checkRegisteredDevice(user.id);
+      if (deviceError != null) {
+        return {'success': false, 'error': deviceError};
+      }
+
       final attendance = await getTodayAttendance(user.id, notify: false);
       if (attendance == null || attendance.punchInTime == null) {
         return {'success': false, 'error': 'not_punched_in'};
@@ -786,6 +792,12 @@ class AttendanceProvider with ChangeNotifier {
       );
       if (rangeError != null) {
         return {'success': false, 'error': rangeError};
+      }
+
+      // Only from the registered phone, like a punch
+      final deviceError = await _checkRegisteredDevice(user.id);
+      if (deviceError != null) {
+        return {'success': false, 'error': deviceError};
       }
 
       final attendance = await getTodayAttendance(user.id, notify: false);
@@ -899,6 +911,18 @@ class AttendanceProvider with ChangeNotifier {
           ))
           .where((id) => id != user.id)
           .toList();
+
+      // The head of the employee's department hears about it too (not for an
+      // admin or a sub admin, and the head's own punch goes to the admins)
+      final headId = user.departmentHeadId;
+      if (headId != null &&
+          headId.isNotEmpty &&
+          headId != user.id &&
+          !user.isAdmin &&
+          !user.isSubAdmin &&
+          !recipients.contains(headId)) {
+        recipients.add(headId);
+      }
 
       await _fcmService.sendNotificationToUsers(
         userIds: recipients,

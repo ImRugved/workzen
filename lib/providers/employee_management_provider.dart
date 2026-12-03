@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -10,6 +12,8 @@ import '../constants/firestore_constants.dart';
 import '../constants/permissions.dart';
 import '../utils/logger.dart';
 import '../services/auth_account_service.dart';
+import '../services/department_head_service.dart';
+import '../services/fcm_service.dart';
 import '../services/supabase_service.dart';
 import 'user_provider.dart';
 
@@ -22,6 +26,7 @@ class EmployeeManagementProvider with ChangeNotifier {
   bool _isLoading = false;
   String _searchQuery = '';
   bool? _onboardingFilter;
+  String? _departmentFilter;
   String? _errorMessage;
   bool _isSubAdminChecked = false;
   final Set<String> _subAdminPermissions = {}; // chosen on the add screen
@@ -168,7 +173,8 @@ class EmployeeManagementProvider with ChangeNotifier {
       // Sort manually if we used the fallback query
       _employees.sort((a, b) => a.name.compareTo(b.name));
 
-      _filteredEmployees = List.from(_employees);
+      // Keeps the search and the filters the admin has set
+      _applyFilters();
 
       // The admins who were onboarded: they have leave like everyone else and
       // show on the leave screens (not in the employee list or its counts)
@@ -195,21 +201,29 @@ class EmployeeManagementProvider with ChangeNotifier {
     }
   }
 
+  // The list shown: search, status and department filters, all together
+  void _applyFilters() {
+    final department = _departmentFilter?.toLowerCase();
+    _filteredEmployees = _employees.where((employee) {
+      if (_onboardingFilter != null &&
+          employee.isOnboarded != _onboardingFilter) {
+        return false;
+      }
+      if (department != null &&
+          (employee.department ?? '').toLowerCase() != department) {
+        return false;
+      }
+      if (_searchQuery.isEmpty) return true;
+      return employee.name.toLowerCase().contains(_searchQuery) ||
+          employee.email.toLowerCase().contains(_searchQuery) ||
+          (employee.employeeId?.toLowerCase().contains(_searchQuery) ?? false);
+    }).toList();
+  }
+
   // Search employees by name or email
   void searchEmployees(String query) {
     _searchQuery = query.toLowerCase();
-
-    if (_searchQuery.isEmpty) {
-      _filteredEmployees = List.from(_employees);
-    } else {
-      _filteredEmployees = _employees.where((employee) {
-        return employee.name.toLowerCase().contains(_searchQuery) ||
-            employee.email.toLowerCase().contains(_searchQuery) ||
-            (employee.employeeId?.toLowerCase().contains(_searchQuery) ??
-                false);
-      }).toList();
-    }
-
+    _applyFilters();
     notifyListeners();
   }
 
@@ -347,33 +361,45 @@ class EmployeeManagementProvider with ChangeNotifier {
   // Filter employees by onboarding status
   void filterByOnboardingStatus(bool? isOnboarded) {
     _onboardingFilter = isOnboarded;
-    if (isOnboarded == null) {
-      _filteredEmployees = List.from(_employees);
-    } else {
-      _filteredEmployees = _employees.where((employee) {
-        return employee.isOnboarded == isOnboarded;
-      }).toList();
-    }
+    _applyFilters();
     notifyListeners();
   }
 
-  // Filter employees by department
+  // Filter employees by department (null or empty shows every department)
   void filterByDepartment(String? department) {
-    if (department == null || department.isEmpty) {
-      _filteredEmployees = List.from(_employees);
-    } else {
-      _filteredEmployees = _employees.where((employee) {
-        return employee.department?.toLowerCase() == department.toLowerCase();
-      }).toList();
-    }
+    _departmentFilter = (department == null || department.isEmpty)
+        ? null
+        : department;
+    _applyFilters();
     notifyListeners();
   }
+
+  /// The department chosen in the list filter, or null for all of them.
+  String? get departmentFilter => _departmentFilter;
+
+  /// Department names for the filter: the ones the admin created plus any a
+  /// person still has, A to Z.
+  List<String> get departmentNames {
+    final names = <String>{
+      for (final d in _departments) d.name,
+      for (final e in _employees)
+        if ((e.department ?? '').isNotEmpty) e.department!,
+    }.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    return names;
+  }
+
+  /// True when the search or a filter narrows the list.
+  bool get hasActiveFilters =>
+      _searchQuery.isNotEmpty ||
+      _onboardingFilter != null ||
+      _departmentFilter != null;
 
   // Clear all filters and search
   void clearFilters() {
     _searchQuery = '';
     _onboardingFilter = null;
-    _filteredEmployees = List.from(_employees);
+    _departmentFilter = null;
+    _applyFilters();
     notifyListeners();
   }
 
@@ -448,6 +474,17 @@ class EmployeeManagementProvider with ChangeNotifier {
         'createdAt': FieldValue.serverTimestamp(),
         'joiningDate': DateTime.now().toIso8601String(),
       };
+
+      // A new person in a department that has a head carries the head's details
+      for (final d in _departments) {
+        if (d.name == department && d.headId != null) {
+          userData[FirestoreFields.isDepartmentHead] = false;
+          userData[FirestoreFields.departmentHeadName] = d.headName ?? '';
+          userData[FirestoreFields.departmentHeadEmployeeId] =
+              d.headEmployeeId ?? '';
+          userData[FirestoreFields.departmentHeadId] = d.headId!;
+        }
+      }
 
       await _firestore
           .collection(FirestoreCollections.users)
@@ -575,6 +612,132 @@ class EmployeeManagementProvider with ChangeNotifier {
     } catch (e) {
       logDebug('Error deleting employee: $e');
       return 'Could not delete the employee';
+    }
+  }
+
+  /// After an employee's details are saved: keeps the department heads right.
+  /// [makeHead] is whether they should be head of [newDepartment]; [wasHead]
+  /// whether they were head of [oldDepartment]. A person who moves department
+  /// stops being head of the old one and takes on the new one's head details;
+  /// making someone head puts their name and id on everyone in the department;
+  /// taking it off clears them. Returns null on success, or a message.
+  Future<String?> applyDepartmentHead({
+    required String employeeId,
+    required String? oldDepartment,
+    required String? newDepartment,
+    required bool wasHead,
+    required bool makeHead,
+  }) async {
+    final service = DepartmentHeadService();
+    final moved = (oldDepartment ?? '') != (newDepartment ?? '');
+    String? error;
+
+    // Who is head of the department now (before this change), and who is
+    // making the change, for the messages below
+    final previousHeadId = _departments
+        .where((d) => d.name == newDepartment)
+        .firstOrNull
+        ?.headId;
+    final employeeName =
+        _employees.where((e) => e.id == employeeId).firstOrNull?.name ??
+        'The employee';
+    final adminName = await _currentUserName();
+
+    if (moved) {
+      await service.onDepartmentChanged(
+        userId: employeeId,
+        oldDepartment: oldDepartment,
+        newDepartment: newDepartment,
+      );
+      // They were head of the department they left
+      if (wasHead && oldDepartment != null && oldDepartment.isNotEmpty) {
+        unawaited(
+          _tellPerson(
+            employeeId,
+            'Department head',
+            'You are no longer the head of $oldDepartment',
+          ),
+        );
+      }
+    }
+
+    if (makeHead && newDepartment != null && newDepartment.isNotEmpty) {
+      // Also refreshes the details when only the name or employee id changed
+      error = await service.setHead(
+        headUserId: employeeId,
+        department: newDepartment,
+      );
+
+      // Told only when this really makes them head (not on a plain refresh)
+      if (error == null && previousHeadId != employeeId) {
+        unawaited(
+          _tellPerson(
+            employeeId,
+            'You are now a department head',
+            '$adminName made you the head of $newDepartment',
+          ),
+        );
+        // The head before them is replaced
+        if (previousHeadId != null && previousHeadId.isNotEmpty) {
+          unawaited(
+            _tellPerson(
+              previousHeadId,
+              'Department head changed',
+              '$adminName made $employeeName the head of $newDepartment. '
+                  'You are no longer the head',
+            ),
+          );
+        }
+      }
+    } else if (wasHead && !makeHead && !moved) {
+      final department = oldDepartment;
+      if (department != null && department.isNotEmpty) {
+        error = await service.removeHead(department: department);
+        if (error == null) {
+          unawaited(
+            _tellPerson(
+              employeeId,
+              'Department head',
+              '$adminName removed you as the head of $department',
+            ),
+          );
+        }
+      }
+    }
+
+    await fetchDepartments();
+    return error;
+  }
+
+  // The name of the person signed in (the admin or sub admin making a change)
+  Future<String> _currentUserName() async {
+    try {
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      if (uid == null) return 'An admin';
+      final data =
+          (await _firestore.collection(FirestoreCollections.users).doc(uid).get())
+              .data();
+      final name = (data?['name'] ?? '').toString();
+      return name.isEmpty ? 'An admin' : name;
+    } catch (_) {
+      return 'An admin';
+    }
+  }
+
+  // A push to one person about their department head role
+  Future<void> _tellPerson(String userId, String title, String body) async {
+    try {
+      await FCMService().sendNotificationToUser(
+        userId: userId,
+        title: title,
+        body: body,
+        data: {
+          'type': AppConstants.departmentHeadNotification,
+          'timestamp': DateTime.now().millisecondsSinceEpoch.toString(),
+        },
+      );
+    } catch (e) {
+      logDebug('Could not tell $userId about the department head change: $e');
     }
   }
 

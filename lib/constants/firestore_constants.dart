@@ -95,6 +95,12 @@
 //   "dateOfBirth": Timestamp,                    // date only, set by the employee on the profile
 //   "gender": "Male" | "Female" | "Other",       // set by the employee; words the birthday greeting
 //   "aadharNumber": "...", "panCardNumber": "...",              // admin-only details
+//   "isDepartmentHead": false,                   // true for the one person an admin made head of the
+//                                                // department; only an admin writes it
+//   "departmentHeadName": "B", "departmentHeadEmployeeId": "012", "departmentHeadId": "uid",
+//                                                // the head of the person's department, on everyone in
+//                                                // it (the head too); removed when there is no head.
+//                                                // Only an admin writes these (DepartmentHeadService)
 //   // the office is not stored per user: see organization_details/office_location
 // }
 //
@@ -122,6 +128,12 @@
 //   //   off asked for in return) earn and use "days" at once, balance unchanged, and the
 //   //   calendar shows "Comp off" on compOffDate.
 // }
+// Every request also carries "department": the employee's department when they filed it (the
+//   rules check it is theirs). The head of that department finds the requests of the department
+//   by it, reads them and decides them like an admin (a plain employee's only: never an admin's,
+//   a sub admin's or their own). Whoever decides first (admin, sub admin or head) sets the status,
+//   so the request is no longer waiting for the others. It follows the person when a waiting
+//   request's owner moves department.
 // type attendance_correction: "date" is the day to fix, "reason" why it was missed and
 //   "additionalData": { "punchIn": "10:05", "punchOut": "19:00" } the real times. Approving it
 //   writes attendance/{id} for that day (present, these times, existing breaks and location kept),
@@ -201,7 +213,10 @@
 // }
 //
 // departments/{departmentId}                    (DepartmentModel)
-// { "id": "...", "name": "HR", "roles": ["Manager", "Recruiter"], "createdAt": Timestamp }
+// { "id": "...", "name": "HR", "roles": ["Manager", "Recruiter"], "createdAt": Timestamp,
+//   "headId": "uid", "headName": "B", "headEmployeeId": "012" }   // the head, once an admin chose one
+//   Making someone head (Employee Details > Work Information) writes these and copies the head's
+//   name and id onto every user of the department (see users/{uid} above).
 //
 // organization_details/office_location          (OfficeLocationModel, OrganizationProvider)
 // {
@@ -371,6 +386,23 @@ class FirestoreFields {
 
   /// attendance/{id}: the employee the record belongs to.
   static const String userId = 'userId';
+
+  /// users/{uid}: the department the person is in (the department's name).
+  static const String department = 'department';
+
+  /// users/{uid}: true for the person made head of their department.
+  static const String isDepartmentHead = 'isDepartmentHead';
+
+  /// users/{uid}: name, employee id and user id of the head of the person's
+  /// department, copied onto everyone in it (the head included).
+  static const String departmentHeadName = 'departmentHeadName';
+  static const String departmentHeadEmployeeId = 'departmentHeadEmployeeId';
+  static const String departmentHeadId = 'departmentHeadId';
+
+  /// departments/{id}: the head of that department (user id, name, employee id).
+  static const String headId = 'headId';
+  static const String headName = 'headName';
+  static const String headEmployeeId = 'headEmployeeId';
 
   /// users/{uid}: push token of the user's phone.
   static const String fcmToken = 'fcmToken';

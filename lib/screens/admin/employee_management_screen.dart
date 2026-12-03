@@ -371,29 +371,50 @@ class _EmployeeManagementScreenState extends State<EmployeeManagementScreen> {
                     _ => 'All Employees',
                   },
                   onChanged: (value) {
-                    if (value == null || value == 'all') {
-                      provider.clearFilters();
-                    } else if (value == 'onboarded') {
+                    if (value == 'onboarded') {
                       provider.filterByOnboardingStatus(true);
                     } else if (value == 'pending') {
                       provider.filterByOnboardingStatus(false);
+                    } else {
+                      provider.filterByOnboardingStatus(null);
                     }
                   },
                 ),
               ),
-              SizedBox(width: 12.w),
-              ConstantButton(
-                text: 'Clear',
+              SizedBox(width: 10.w),
+              // Department: one department, or all of them
+              Expanded(
+                child: ConstantDropdown<String>(
+                  value: provider.departmentFilter ?? 'all',
+                  label: 'Department',
+                  items: ['all', ...provider.departmentNames],
+                  itemLabel: (v) => v == 'all' ? 'All Departments' : v,
+                  onChanged: (value) => provider.filterByDepartment(
+                    value == null || value == 'all' ? null : value,
+                  ),
+                ),
+              ),
+            ],
+          ),
+
+          // Back to the full list (search, status and department)
+          if (provider.hasActiveFilters) ...[
+            SizedBox(height: 10.h),
+            Align(
+              alignment: Alignment.centerRight,
+              child: ConstantButton(
+                text: 'Clear filters',
                 onPressed: () {
                   _searchController.clear();
                   provider.clearFilters();
                 },
                 isFullWidth: false,
-                height: 40.h,
+                height: 36.h,
+                verticalInnerPadding: 0.h,
                 backgroundColor: ConstColors.primary,
               ),
-            ],
-          ),
+            ),
+          ],
         ],
       ),
     );

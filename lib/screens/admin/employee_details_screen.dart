@@ -10,6 +10,7 @@ import '../../providers/employee_details_provider.dart';
 import '../../providers/employee_management_provider.dart';
 import '../../providers/reporting_manager_provider.dart';
 import '../../widgets/device_info_card.dart';
+import '../../constants/permissions.dart';
 import '../../widgets/sub_admin_permissions_picker.dart';
 import '../../models/employee_model.dart';
 import '../../models/department_model.dart';
@@ -98,6 +99,10 @@ class _EmployeeDetailsScreenState extends State<EmployeeDetailsScreen> {
 
   Future<void> _saveChanges() async {
     final provider = context.read<EmployeeManagementProvider>();
+    // An admin, or a sub admin who may edit employees, sets the department head
+    final canSetHead = context.read<AuthProvider>().can(
+      Permissions.manageEmployees,
+    );
 
     final success = await provider.updateEmployee(
       employeeId: widget.employee.id,
@@ -118,10 +123,31 @@ class _EmployeeDetailsScreenState extends State<EmployeeDetailsScreen> {
     );
 
     if (success) {
+      // Department head: the department and everyone in it get the head's
+      // name and id, or lose them
+      String? headError;
+      if (canSetHead) {
+        final oldDepartment = _details.user?.department;
+        headError = await provider.applyDepartmentHead(
+          employeeId: widget.employee.id,
+          oldDepartment: oldDepartment,
+          newDepartment: _details.department.isEmpty
+              ? oldDepartment
+              : _details.department,
+          wasHead: _details.user?.isDepartmentHead ?? false,
+          makeHead: _details.isDepartmentHead,
+        );
+      }
       await _details.load(widget.employee.id);
       _details.stopEditing();
       _fillControllers();
-      ConstantSnackbar.showSuccess(title: 'Employee details updated');
+      if (headError == null) {
+        ConstantSnackbar.showSuccess(title: 'Employee details updated');
+      } else {
+        ConstantSnackbar.showError(
+          title: 'Details saved, but the department head was not: $headError',
+        );
+      }
     } else {
       ConstantSnackbar.showError(
         title: provider.errorMessage ?? 'Failed to update employee',
@@ -145,7 +171,9 @@ class _EmployeeDetailsScreenState extends State<EmployeeDetailsScreen> {
       builder: (c) => AlertDialog(
         title: const Text('Reset Device?'),
         content: Text(
-          '${widget.employee.name} will not be able to punch in or out until they log in again. Their next login will register that phone.',
+          'The saved phone of ${widget.employee.name} is removed. The next '
+          'phone ${widget.employee.name} logs in on, or punches from, becomes '
+          'the registered one.',
         ),
         actions: [
           TextButton(
@@ -551,6 +579,8 @@ class _EmployeeDetailsScreenState extends State<EmployeeDetailsScreen> {
             Divider(height: 24.h),
             _buildRoleRow(details, user),
             Divider(height: 24.h),
+            _buildDepartmentHeadRow(details, user),
+            Divider(height: 24.h),
             _buildDetailRow(
               details,
               'Total Experience',
@@ -619,6 +649,139 @@ class _EmployeeDetailsScreenState extends State<EmployeeDetailsScreen> {
         );
       },
     );
+  }
+
+  // Department head. Shown: whether this person is the head, or who the head of
+  // their department is. Editing (admin only): a switch that makes them the
+  // head of the chosen department, replacing the current head.
+  Widget _buildDepartmentHeadRow(
+    EmployeeDetailsProvider details,
+    UserModel user,
+  ) {
+    final canSetHead = context.read<AuthProvider>().can(
+      Permissions.manageEmployees,
+    );
+
+    if (!canSetHead) {
+      final String value;
+      if (user.isDepartmentHead) {
+        value = 'Head of ${_orNotSet(user.department)}';
+      } else if ((user.departmentHeadName ?? '').isNotEmpty) {
+        final id = user.departmentHeadEmployeeId ?? '';
+        value = id.isEmpty
+            ? user.departmentHeadName!
+            : '${user.departmentHeadName} ($id)';
+      } else {
+        value = 'Not set';
+      }
+      return _buildStaticDetailRow(
+        user.isDepartmentHead ? 'Department Head' : 'Reports to (Dept. Head)',
+        value,
+        Icons.stars_outlined,
+      );
+    }
+
+    // The switch acts on the saved department: it saves at once, like the
+    // reporting manager switch, and the person is told
+    final department = user.department ?? '';
+    if (department.isEmpty) {
+      return _warningRow(
+        Icons.stars_outlined,
+        'Choose a department and save, to make this person its head',
+      );
+    }
+    // A department changed while editing has to be saved first
+    final departmentChanged =
+        details.isEditing && details.department != department;
+
+    return Consumer<EmployeeManagementProvider>(
+      builder: (context, departments, _) {
+        // Who is head of the department now, if someone else
+        final current = departments.departments
+            .where((d) => d.name == department)
+            .firstOrNull;
+        final other =
+            current?.headId != null && current!.headId != widget.employee.id
+            ? current.headName
+            : null;
+        final saving = details.isSavingHead;
+        return ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(
+            Icons.stars_outlined,
+            size: 20.r,
+            color: ConstColors.primaryDeep,
+          ),
+          title: Text(
+            'Department head of $department',
+            style: getTextTheme().bodyMedium,
+          ),
+          subtitle: Text(
+            // It writes the department and every person in it, which takes a
+            // moment: say so
+            saving
+                ? (user.isDepartmentHead
+                      ? 'Removing the department head and updating everyone '
+                            'in $department...'
+                      : 'Making the department head and updating everyone in '
+                            '$department...')
+                : departmentChanged
+                ? 'Save the department change first'
+                : other != null && !user.isDepartmentHead
+                ? 'Switching on replaces $other as head. Everyone in the '
+                      'department will show this person as their head.'
+                : 'Everyone in the department shows this person (name and ID) '
+                      'as their head.',
+            style: getTextTheme().labelSmall?.copyWith(
+              color: saving
+                  ? ConstColors.primaryDeep
+                  : ConstColors.textColorLight,
+            ),
+          ),
+          // A spinner in place of the switch while it saves
+          trailing: saving
+              ? SizedBox(
+                  width: 28.r,
+                  height: 28.r,
+                  child: const AppLoadingIndicator(size: 24),
+                )
+              : Switch(
+                  value: user.isDepartmentHead,
+                  onChanged: departmentChanged ? null : _toggleDepartmentHead,
+                ),
+        );
+      },
+    );
+  }
+
+  // Makes the person head of their (saved) department, or takes it off, right
+  // away. They get a push saying who made them head.
+  Future<void> _toggleDepartmentHead(bool makeHead) async {
+    final details = _details;
+    final manager = context.read<EmployeeManagementProvider>();
+    final department = details.user?.department ?? '';
+    if (department.isEmpty) return;
+
+    details.setSavingHead(true);
+    final error = await manager.applyDepartmentHead(
+      employeeId: widget.employee.id,
+      oldDepartment: department,
+      newDepartment: department,
+      wasHead: details.user?.isDepartmentHead ?? false,
+      makeHead: makeHead,
+    );
+    await details.reloadHeadState(widget.employee.id);
+    details.setSavingHead(false);
+
+    if (error == null) {
+      ConstantSnackbar.showSuccess(
+        title: makeHead
+            ? '${widget.employee.name} is now the head of $department'
+            : '${widget.employee.name} is no longer the head of $department',
+      );
+    } else {
+      ConstantSnackbar.showError(title: error);
+    }
   }
 
   // Role: employee / intern / freelancer (dropdown while editing)

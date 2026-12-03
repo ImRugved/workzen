@@ -29,6 +29,22 @@ service cloud.firestore {
         me().get('subAdminPermissions', []).hasAny([permission]);
     }
 
+    // The signed-in person is the head of the department [userId] is in, and
+    // [userId] is a plain employee of it (not themselves, an admin or a sub
+    // admin). Such a head decides that employee's requests like an admin.
+    function isHeadOf(userId) {
+      return signedIn() &&
+        me().get('isDepartmentHead', false) == true &&
+        request.auth.uid != userId &&
+        me().get('department', '') != '' &&
+        get(/databases/$(database)/documents/users/$(userId)).data
+          .get('department', '') == me().get('department', '') &&
+        get(/databases/$(database)/documents/users/$(userId)).data
+          .get('isAdmin', false) != true &&
+        get(/databases/$(database)/documents/users/$(userId)).data
+          .get('isSubAdmin', false) != true;
+    }
+
     // Deleting an employee and all their data: an admin may delete anyone; a
     // sub admin with "view and edit employees" may delete a plain employee, never
     // themselves, an admin or another sub admin.
@@ -58,15 +74,19 @@ service cloud.firestore {
       allow create: if signedIn() && request.auth.uid == userId &&
         request.resource.data.get('isSubAdmin', false) != true &&
         request.resource.data.get('isManager', false) != true &&
+        request.resource.data.get('isDepartmentHead', false) != true &&
         request.resource.data.get('subAdminPermissions', []).size() == 0 &&
         (request.resource.data.get('isAdmin', false) != true ||
           exists(/databases/$(database)/documents/admin_claims/$(userId)));
 
       // A user may update their own document, but never who is an admin / sub
-      // admin or what a sub admin may access (only an admin changes those)
+      // admin, what a sub admin may access, or who heads their department (only
+      // an admin changes those)
       allow update: if signedIn() && request.auth.uid == userId &&
         !request.resource.data.diff(resource.data).affectedKeys()
-          .hasAny(['isAdmin', 'isSubAdmin', 'subAdminPermissions', 'isManager']);
+          .hasAny(['isAdmin', 'isSubAdmin', 'subAdminPermissions', 'isManager',
+            'isDepartmentHead', 'departmentHeadName', 'departmentHeadEmployeeId',
+            'departmentHeadId']);
 
       // Allow FCM token cleanup for any authenticated user (stale token removal)
       allow update: if signedIn() &&
@@ -91,7 +111,20 @@ service cloud.firestore {
       // but never change who is an admin / sub admin or their permissions
       allow update: if (hasPerm('manage_employees') || hasPerm('onboarding')) &&
         !request.resource.data.diff(resource.data).affectedKeys()
-          .hasAny(['isAdmin', 'isSubAdmin', 'subAdminPermissions', 'isManager']);
+          .hasAny(['isAdmin', 'isSubAdmin', 'subAdminPermissions', 'isManager',
+            'isDepartmentHead', 'departmentHeadName', 'departmentHeadEmployeeId',
+            'departmentHeadId']);
+
+      // Sub admin with "view and edit employees" may also make someone head of
+      // their department: only the department head fields, and never their own
+      // head status
+      allow update: if hasPerm('manage_employees') &&
+        request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['isDepartmentHead', 'departmentHeadName',
+            'departmentHeadEmployeeId', 'departmentHeadId']) &&
+        !(request.auth.uid == userId &&
+          request.resource.data.diff(resource.data).affectedKeys()
+            .hasAny(['isDepartmentHead']));
 
       // ============================================
       // USER SUBCOLLECTIONS
@@ -104,11 +137,22 @@ service cloud.firestore {
         // An employee can only file a request as "pending" with no admin remark,
         // and can withdraw it while it is still pending. They can never set or
         // change the status: only an admin or an allowed sub admin decides.
+        // The request carries the employee's department (their head finds it by
+        // that), and it must be their own
         allow create: if signedIn() && request.auth.uid == userId &&
           request.resource.data.status == 'pending' &&
-          !('adminRemark' in request.resource.data);
+          !('adminRemark' in request.resource.data) &&
+          request.resource.data.get('department', '') ==
+            me().get('department', '');
         allow delete: if signedIn() && request.auth.uid == userId &&
           resource.data.status == 'pending';
+
+        // The head of the employee's department reads and decides it, changing
+        // only the decision fields (same as an admin for a plain employee)
+        allow read: if isHeadOf(userId);
+        allow update: if isHeadOf(userId) &&
+          request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['status', 'adminRemark']);
 
         // Sub admin with "approve leave requests" can read and decide them,
         // changing only the decision fields. Admins are covered by the
@@ -153,6 +197,8 @@ service cloud.firestore {
         allow read: if hasPerm('manage_employees') || hasPerm('onboarding') ||
           hasPerm('leave_requests');
         allow write: if hasPerm('onboarding') || hasPerm('leave_requests');
+        // The department head: approving leave takes the days off the balance
+        allow read, write: if isHeadOf(userId);
         allow read, delete: if canDeleteUser(userId);
       }
 
@@ -163,6 +209,8 @@ service cloud.firestore {
         allow read, write: if signedIn() && request.auth.uid == userId;
         allow read: if hasPerm('view_attendance') || hasPerm('manage_employees');
         allow write: if hasPerm('view_attendance') || hasPerm('leave_requests');
+        // The department head, after deciding a request of their department
+        allow read, write: if isHeadOf(userId);
         allow read, delete: if canDeleteUser(userId);
       }
 
@@ -187,6 +235,13 @@ service cloud.firestore {
     // All employees' requests at once (admin leave screens use a collection group query)
     match /{path=**}/requests/{requestId} {
       allow read: if hasPerm('leave_requests');
+
+      // A department head reads the requests of their department, found by the
+      // department each request carries (the query must ask for that department)
+      allow read: if signedIn() &&
+        me().get('isDepartmentHead', false) == true &&
+        me().get('department', '') != '' &&
+        resource.data.get('department', '') == me().get('department', '');
     }
 
     // The newest entries of every Info card at once (the Notifications screen
@@ -202,6 +257,11 @@ service cloud.firestore {
       // All authenticated users can read departments
       allow read: if signedIn();
       allow write: if hasPerm('departments');
+      // Making someone head of the department (Employee Details) writes only
+      // the head fields
+      allow update: if hasPerm('manage_employees') &&
+        request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['headId', 'headName', 'headEmployeeId']);
     }
 
     // ============================================
@@ -265,6 +325,9 @@ service cloud.firestore {
       match /items/{requestId} {
         allow read: if signedIn();
         allow write: if hasPerm('leave_requests');
+        // The department head, when they approve leave of their department
+        allow create, update: if isHeadOf(request.resource.data.userId);
+        allow delete: if isHeadOf(resource.data.userId);
         // Removed with the employee
         allow delete: if canDeleteUser(resource.data.userId);
       }
@@ -388,6 +451,12 @@ service cloud.firestore {
       // A sub admin who approves requests writes the day when they approve an
       // attendance correction (always saved present)
       allow create, update: if hasPerm('leave_requests') &&
+        request.resource.data.status == 'present';
+
+      // The department head: reads the days of their department (to rebuild the
+      // month after a decision) and writes the day of an approved correction
+      allow read: if isHeadOf(resource.data.userId);
+      allow create, update: if isHeadOf(request.resource.data.userId) &&
         request.resource.data.status == 'present';
 
       // Removed with the employee (the app finds them by userId first)

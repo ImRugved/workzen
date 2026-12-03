@@ -252,6 +252,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 children: [
                   SizedBox(height: 20.h),
                   _buildProfileImage(user),
+                  // Shown only to the person an admin made department head
+                  if (user.isDepartmentHead) ...[
+                    SizedBox(height: 14.h),
+                    _buildDepartmentHeadBadge(user),
+                  ],
                   SizedBox(height: 30.h),
                   _buildPersonalInfoCard(user, authProvider),
                   SizedBox(height: 20.h),
@@ -261,6 +266,38 @@ class _ProfileScreenState extends State<ProfileScreen> {
             );
           },
         ),
+      ),
+    );
+  }
+
+  // "Department Head • Testing Department" under the picture
+  Widget _buildDepartmentHeadBadge(UserModel user) {
+    final department = (user.department ?? '').trim();
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 8.h),
+      decoration: BoxDecoration(
+        color: ConstColors.primary.withValues(alpha: 0.25),
+        borderRadius: BorderRadius.circular(20.r),
+        border: Border.all(color: ConstColors.primaryDeep),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.stars_rounded, size: 18.r, color: ConstColors.primaryDeep),
+          SizedBox(width: 6.w),
+          Flexible(
+            child: Text(
+              department.isEmpty
+                  ? 'Department Head'
+                  : 'Department Head • $department',
+              overflow: TextOverflow.ellipsis,
+              style: getTextTheme().labelLarge?.copyWith(
+                fontWeight: FontWeight.bold,
+                color: ConstColors.textColor,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -383,6 +420,25 @@ class _ProfileScreenState extends State<ProfileScreen> {
               SizedBox(height: 12.h),
               _buildInfoRow(Icons.work, 'Department', user.department ?? 'N/A'),
               SizedBox(height: 12.h),
+              // The head of the department (or that you are it)
+              if (user.isDepartmentHead) ...[
+                _buildInfoRow(
+                  Icons.stars_outlined,
+                  'Department Head',
+                  'You are the head of ${user.department ?? 'your department'}',
+                ),
+                SizedBox(height: 12.h),
+              ] else if ((user.departmentHeadName ?? '').isNotEmpty) ...[
+                _buildInfoRow(
+                  Icons.stars_outlined,
+                  'Department Head',
+                  (user.departmentHeadEmployeeId ?? '').isEmpty
+                      ? user.departmentHeadName!
+                      : '${user.departmentHeadName} '
+                            '(${user.departmentHeadEmployeeId})',
+                ),
+                SizedBox(height: 12.h),
+              ],
               _buildInfoRow(Icons.admin_panel_settings, 'Role', user.roleLabel),
               SizedBox(height: 12.h),
               _buildInfoRow(

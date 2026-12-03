@@ -23,6 +23,12 @@ class UserModel {
   // True for the admin / sub admin an admin chose as the reporting manager,
   // whose name every user sees on their dashboard
   final bool isManager;
+  // True for the one person an admin made head of the department; everyone in
+  // the department carries the head's name and id (the head too)
+  final bool isDepartmentHead;
+  final String? departmentHeadName;
+  final String? departmentHeadEmployeeId;
+  final String? departmentHeadId;
   // The actual job role picked from the department's roles (role itself is the
   // access role: admin / employee)
   final String? jobRole;
@@ -63,6 +69,10 @@ class UserModel {
     this.emergencyContactNumber,
     this.isSubAdmin = false,
     this.isManager = false,
+    this.isDepartmentHead = false,
+    this.departmentHeadName,
+    this.departmentHeadEmployeeId,
+    this.departmentHeadId,
     this.jobRole,
     this.isFirstLogin = false,
     this.subAdminPermissions = const [],
@@ -126,6 +136,11 @@ class UserModel {
       emergencyContactNumber: json['emergencyContactNumber']?.toString(),
       isSubAdmin: json['isSubAdmin'] ?? false,
       isManager: json['isManager'] == true,
+      isDepartmentHead: json[FirestoreFields.isDepartmentHead] == true,
+      departmentHeadName: json[FirestoreFields.departmentHeadName]?.toString(),
+      departmentHeadEmployeeId: json[FirestoreFields.departmentHeadEmployeeId]
+          ?.toString(),
+      departmentHeadId: json[FirestoreFields.departmentHeadId]?.toString(),
       // Employees added before jobRole existed kept the job role in role
       jobRole:
           json['jobRole']?.toString() ??
@@ -179,6 +194,10 @@ class UserModel {
       'emergencyContactNumber': emergencyContactNumber,
       'isSubAdmin': isSubAdmin,
       'isManager': isManager,
+      FirestoreFields.isDepartmentHead: isDepartmentHead,
+      FirestoreFields.departmentHeadName: departmentHeadName,
+      FirestoreFields.departmentHeadEmployeeId: departmentHeadEmployeeId,
+      FirestoreFields.departmentHeadId: departmentHeadId,
       'jobRole': jobRole,
       'isFirstLogin': isFirstLogin,
       'subAdminPermissions': subAdminPermissions,

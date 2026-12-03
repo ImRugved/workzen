@@ -35,6 +35,10 @@ class AuthProvider with ChangeNotifier, WidgetsBindingObserver {
   bool get isAdmin => _userModel?.isAdmin ?? false;
   bool get isSubAdmin => _userModel?.isSubAdmin ?? false;
 
+  /// The person an admin made head of their department: they get the requests
+  /// and the notifications of the people in it and decide their requests.
+  bool get isDepartmentHead => _userModel?.isDepartmentHead ?? false;
+
   /// Admin or sub admin: may open the admin area at all.
   bool get isAdminArea => isAdmin || isSubAdmin;
 

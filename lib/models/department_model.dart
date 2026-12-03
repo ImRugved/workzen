@@ -4,11 +4,19 @@ class DepartmentModel {
   final List<String> roles;
   final DateTime? createdAt;
 
+  /// The head of the department (user id, name, employee id), or null.
+  final String? headId;
+  final String? headName;
+  final String? headEmployeeId;
+
   DepartmentModel({
     required this.id,
     required this.name,
     required this.roles,
     this.createdAt,
+    this.headId,
+    this.headName,
+    this.headEmployeeId,
   });
 
   factory DepartmentModel.fromJson(Map<String, dynamic> json) {
@@ -21,6 +29,9 @@ class DepartmentModel {
                 ? DateTime.parse(json['createdAt'])
                 : null) // Firestore Timestamp handling would be in Provider
           : null,
+      headId: json['headId']?.toString(),
+      headName: json['headName']?.toString(),
+      headEmployeeId: json['headEmployeeId']?.toString(),
     );
   }
 
@@ -30,6 +41,9 @@ class DepartmentModel {
       'name': name,
       'roles': roles,
       'createdAt': createdAt?.toIso8601String(),
+      if (headId != null) 'headId': headId,
+      if (headName != null) 'headName': headName,
+      if (headEmployeeId != null) 'headEmployeeId': headEmployeeId,
     };
   }
 

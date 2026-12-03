@@ -192,6 +192,45 @@ class PushNotificationsService {
     _handleNotificationNavigation(message.data);
   }
 
+  /// Tells the user a new app update (a code push patch) is ready to install.
+  /// Shown by the phone itself when the app finds the update, so it also
+  /// appears in the notification tray after the app is closed again. Returns
+  /// true when it was shown.
+  static Future<bool> showUpdateAvailable({
+    String body =
+        'A new version of SeenIT is ready. Open the app and tap Update.',
+  }) async {
+    try {
+      await flutterLocalNotificationsPlugin.show(
+        id: _updateNotificationId,
+        title: 'Update available',
+        body: body,
+        notificationDetails: const NotificationDetails(
+          android: AndroidNotificationDetails(
+            FCMService.notificationChannelId,
+            'SeenIT Notifications',
+            channelDescription: 'Notifications for SeenIT app',
+            importance: Importance.max,
+            priority: Priority.high,
+          ),
+          iOS: DarwinNotificationDetails(
+            presentAlert: true,
+            presentBadge: false,
+            presentSound: true,
+          ),
+        ),
+        payload: 'app_update',
+      );
+      return true;
+    } catch (e) {
+      logDebug('Could not show the update notification: $e');
+      return false;
+    }
+  }
+
+  // One notification id for the update message, so a new one replaces it
+  static const int _updateNotificationId = 4720;
+
   // Show local notification
   Future<void> _showLocalNotification(RemoteMessage message) async {
     try {
