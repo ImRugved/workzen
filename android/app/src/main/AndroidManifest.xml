@@ -5,11 +5,9 @@
     <!-- Camera permission for taking profile pictures -->
     <uses-permission android:name="android.permission.CAMERA" />
 
-    <!-- Storage permissions for accessing gallery and saving files -->
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
-    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
-    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <!-- No storage or photo/video permissions: pictures are chosen with the
+         system photo picker (image_picker), and reports are saved or shared
+         through the system file dialogs, which need no permission -->
 
     <!-- Notification permissions -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
